@@ -308,7 +308,9 @@
       crash(o, '🎅 又失誤了!老公公追上你了!');
       return true;
     }
-    invuln = 1.2; // 短無敵,避免同一瞬間重複觸發
+    // 不自動給無敵:障礙物保持實體、仍會擋住玩家,
+    // 玩家若企圖穿越(往更深處)就會變成正面碰撞死亡。
+    // 同一障礙物靠 o.grazed 旗標防止重複觸發。
     shakeT = 0.3;
     Sfx.crash();
     startSantaChase();
@@ -703,6 +705,9 @@
     get santaZ() { return santaZ; },
     get curMul() { return curMul; },
     get puTimer() { return puTimer; },
+    get invuln() { return invuln; },
+    moveLane(d) { moveLane(d); },
+    get lane() { return lane; },
     get obstacles() { return obstacles.map(o => ({ type: o.type, pass: o.pass, z: o.group.position.z, moving: !!o.moving })); },
     triggerChase() { if (state === 'playing') startSantaChase(); },
     forceGraze() { if (state === 'playing') graze({ grazed: false }); },
