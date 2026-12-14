@@ -118,8 +118,8 @@
   }
 
   // --- 生成列 ---
-  function spawnRow() {
-    const raw = Obstacles.spawnRow(SPAWN_Z, speed);
+  function spawnRow(z = SPAWN_Z) {
+    const raw = Obstacles.spawnRow(z, speed);
     const items = [];
     for (const ob of raw) {
       // 找 laneIdx:透過 group.position.x
@@ -128,14 +128,14 @@
       scene.add(ob.group);
       items.push(ob);
     }
-    spawnCoinsForRow(items, SPAWN_Z);
+    spawnCoinsForRow(items, z);
     // 道具:隨機在空跑道出現(沿金幣路線)
     if (Math.random() < 0.2) {
       const occupied = new Set(items.map(o => o.laneIdx));
       const freeLanes = [0, 1, 2].filter(l => !occupied.has(l));
       if (freeLanes.length) {
         const p = Powerups.make(pick(['magnet', 'shield', 'double']));
-        p.group.position.set(LANES[pick(freeLanes)], p.baseY, SPAWN_Z);
+        p.group.position.set(LANES[pick(freeLanes)], p.baseY, z);
         scene.add(p.group);
         powerupItems.push(p);
       }
@@ -332,7 +332,9 @@
     rolling = false; rollTimer = 0; invuln = 0;
     magnetT = 0; doubleT = 0; shieldActive = false; shieldBubble.visible = false;
     player.group.rotation.x = 0;
-    distSinceRow = 18; nextGap = 26;
+    // 開場即在前方預放幾排障礙物,讓玩家早點遇到(約 4 秒後遇到第一排)
+    for (let z = -55; z >= SPAWN_Z + 15; z -= 40) spawnRow(z);
+    distSinceRow = 0; nextGap = 26;
     startOv.classList.remove('show');
     overOv.classList.remove('show');
     pauseOv.classList.remove('show');
