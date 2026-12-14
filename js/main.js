@@ -1,0 +1,512 @@
+// ============ 主遊戲邏輯 ============
+(function () {
+  // --- DOM ---
+  const $ = id => document.getElementById(id);
+  const scoreEl = $('score'), coinEl = $('coinCount'), multEl = $('mult');
+  const speedFill = $('speedFill'), toastEl = $('toast');
+  const startOv = $('startOverlay'), overOv = $('gameOverOverlay'), pauseOv = $('pauseOverlay');
+  const finalScoreEl = $('finalScore'), finalCoinEl = $('finalCoin'), finalDistEl = $('finalDist');
+  const catchReasonEl = $('catchReason');
+
+  // --- 常數 ---
+  const GRAVITY = -55;
+  const JUMP_V = 16.5;
+  const FAST_FALL_V = -34;
+  const ROLL_TIME = 0.85;
+  const HIT_H = 2.3, ROLL_H = 1.25;
+  const BASE_SPEED = 13, MAX_SPEED = 30, ACCEL = 0.10;
+  const SPAWN_Z = -270, DESPAWN_Z = 22;
+  const CHASE_CLEAN_TIME = 9;
+  const INVULN_TIME = 1.6;
+
+  // --- 狀態 ---
+  let state = 'menu';
+  let speed = 0, rampSpeed = BASE_SPEED, elapsed = 0;
+  let score = 0, coins = 0, mult = 1, distRun = 0;
+  let lane = 1, playerX = 0, playerY = 0, vy = 0, grounded = true;
+  let rolling = false, rollTimer = 0, invuln = 0;
+  let onRamp = false;
+  let chase = 'none';
+  let santaZ = 20, cleanTimer = 0, animT = 0;
+  let obstacles = [], coinItems = [];
+  let distSinceRow = 0, nextGap = 30;
+  let lastTime = 0, shakeT = 0;
+
+  // --- three.js 基礎 ---
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.1, 700);
+  camera.position.set(0, 6.4, 9.8);
+  camera.lookAt(0, 1.6, -8);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.82;
+  $('game').appendChild(renderer.domElement);
+
+  // ---  world / 角色 ---
+  Obstacles.init();
+  World.build(scene);
+  const player = makePlayer();
+  scene.add(player.group);
+  const santa = makeSanta();
+  santa.group.visible = false;
+  santa.group.position.set(0, 0, 20);
+  scene.add(santa.group);
+
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+
+  // --- 金幣 ---
+  const coinGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.1, 18);
+  coinGeo.rotateZ(Math.PI / 2);
+  const coinMat = new THREE.MeshPhongMaterial({ color: 0xffc93c, emissive: 0x996600, shininess: 90 });
+  const coinGlowTex = makeCircleSprite('rgba(255,220,120,0.8)', 'rgba(255,200,80,0)');
+
+  function addCoin(x, y, z) {
+    const m = new THREE.Mesh(coinGeo, coinMat);
+    m.position.set(x, y, z);
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: coinGlowTex, transparent: true, opacity: 0.5,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    glow.scale.set(1.6, 1.6, 1);
+    m.add(glow);
+    scene.add(m);
+    coinItems.push(m);
+  }
+
+  function spawnCoinsForRow(items, z) {
+    const occupied = new Set(items.map(o => o.laneIdx));
+    // 火车/平板车/斜坡箱车 → 车顶金币
+    for (const o of items) {
+      if (o.pass === 'platform' || o.pass === 'crate') {
+        for (let i = 0; i < 4; i++) {
+          addCoin(LANES[o.laneIdx], o.roofY + 1.0, z - o.halfLen + 2 + i * (o.halfLen * 2 - 4) / 3);
+        }
+      }
+    }
+    // 空 lanes → 直线金币
+    const free = [0, 1, 2].filter(l => !occupied.has(l));
+    if (free.length) {
+      const l = pick(free);
+      for (let i = 0; i < 5; i++) addCoin(LANES[l], 1.0, z - 4 + i * 2);
+    }
+    // 跨欄/禮物列 → 拱形Jump金幣
+    if (items[0] && (items[0].type === 'HURDLE' || items[0].type === 'GIFTS') && items.length >= 3) {
+      for (let i = 0; i < 5; i++) {
+        const t = i / 4;
+        addCoin(LANES[1], 1.2 + Math.sin(t * Math.PI) * 1.8, z - 4 + i * 2);
+      }
+    }
+  }
+
+  // --- 生成列 ---
+  function spawnRow() {
+    const raw = Obstacles.spawnRow(SPAWN_Z, speed);
+    const items = [];
+    for (const ob of raw) {
+      // 找 laneIdx:透過 group.position.x
+      ob.laneIdx = LANES.indexOf(ob.group.position.x);
+      obstacles.push(ob);
+      scene.add(ob.group);
+      items.push(ob);
+    }
+    spawnCoinsForRow(items, SPAWN_Z);
+    distSinceRow = 0;
+    nextGap = clamp(speed * 1.15, 24, 48) + rand(-4, 8);
+  }
+
+  function clearField() {
+    for (const o of obstacles) scene.remove(o.group);
+    for (const c of coinItems) scene.remove(c);
+    obstacles = []; coinItems = [];
+  }
+
+  // --- 物理/碰撞更新 ---
+  function updatePlayer(dt) {
+    // 車道橫移
+    const targetX = LANES[lane];
+    playerX = lerp(playerX, targetX, Math.min(1, dt * 9));
+    const tilt = clamp((playerX - targetX) * 0.25, -0.35, 0.35);
+
+    // Roll 計時
+    if (rolling) {
+      rollTimer -= dt;
+      if (rollTimer <= 0) rolling = false;
+    }
+    if (invuln > 0) invuln -= dt;
+
+    // 支撐高度(平台/雪坡)
+    let support = 0;
+    let onRampNow = false;
+    const hitH = rolling ? ROLL_H : HIT_H;
+
+    for (const o of obstacles) {
+      const dz = Math.abs(o.group.position.z);
+      const dx = Math.abs(playerX - LANES[o.laneIdx]);
+      if (o.pass === 'ramp') {
+        // 雪坡:低緣(+z)先遇到玩家,越passed越高
+        
+        const leadPassed = o.group.position.z + o.halfLen;
+        if (leadPassed > 0 && leadPassed < o.halfLen * 2 && dx < o.halfW + 0.4) {
+          const t = leadPassed / (o.halfLen * 2);
+          support = Math.max(support, t * o.rampH);
+          onRampNow = true;
+        } else if (onRamp && leadPassed >= o.halfLen * 2 && dx < o.halfW + 0.6) {
+          vy = 15.5; // 飛出!
+          grounded = false;
+          Sfx.jump();
+        }
+        continue;
+      }
+      if (o.pass === 'crate') {
+        // 斜坡箱車:沿斜坡跑上箱頂站立(不飛出)
+        if (dx > o.halfW + 0.35) continue;
+        const zF = o.group.position.z + o.halfLen; // 障礙物前緣(+z)
+        if (zF >= 0 && zF <= o.rampL) {
+          support = Math.max(support, o.rampH * (zF / o.rampL)); // 坡道上,漸升
+        } else if (zF > o.rampL && zF <= o.rampL + o.crateLen) {
+          support = Math.max(support, o.roofY); // 箱頂
+        }
+        continue;
+      }
+      if (dz > o.halfLen + 0.7 || dx > o.halfW + 0.55) continue;
+
+      if (o.pass === 'platform') {
+        if (playerY >= o.roofY - 0.4) {
+          support = Math.max(support, o.roofY); // 可站立車頂
+        } else if (invuln <= 0) {
+          return crash(o); // 撞車身
+        }
+        continue;
+      }
+      // 一般障礙:AABB 重疊偵測
+      const obY0 = o.type === 'GATE' ? 1.7 : 0;
+      const obY1 = o.type === 'GATE' ? 2.35
+        : o.type === 'HURDLE' ? 1.05
+        : o.type === 'GIFTS' ? 1.7
+        : o.type === 'BARRICADE' ? 1.12
+        : o.type === 'PYLON' ? 0.95
+        : o.type === 'SNOWMAN' ? 3.0
+        : 4.0;
+      if (invuln <= 0 && playerY < obY1 && playerY + hitH > obY0) {
+        return crash(o);
+      }
+    }
+
+    onRamp = onRampNow;
+    lastSupport = support;
+
+    // 重力
+    vy += GRAVITY * dt;
+    playerY += vy * dt;
+    if (playerY <= support && vy <= 0) {
+      playerY = support;
+      vy = 0;
+      if (!grounded) {
+        // 著地
+        if (rollPending) { rolling = true; rollTimer = ROLL_TIME; rollPending = false; Sfx.roll(); }
+        grounded = true;
+      }
+    } else if (playerY > support + 0.01) {
+      grounded = false;
+    }
+
+    // 模型更新
+    player.group.position.set(playerX, playerY, 0);
+    player.group.rotation.z = tilt;
+    animT += dt * (0.6 + speed / MAX_SPEED);
+    const st = rolling ? 'roll' : (!grounded ? (vy > 0 ? 'jump' : 'fall') : 'run');
+    player.animate(animT * 1.4, st, rolling ? 1 - rollTimer / ROLL_TIME : 0);
+    // 玩家不再無敵閃爍(保持可見)
+    player.group.visible = true;
+  }
+  let rollPending = false;
+
+  // --- 撞擊與追逐 ---
+  let stumbleT = 0;
+
+  function crash(o) {
+    if (invuln > 0) return;
+    Sfx.crash();
+    shakeT = 0.45;
+    mult = 1;
+    stumbleT = 1.1;
+    speed *= 0.45;
+    invuln = INVULN_TIME;
+    if (chase === 'chasing') {
+      return gameOver(); // 被抓住!
+    }
+    chase = 'chasing';
+    santaZ = 19;
+    cleanTimer = 0;
+    santa.group.visible = true;
+    showToast('⚠ 聖誕老公公追來了!再撞到他就完蛋!');
+    Sfx.chaseStart();
+  }
+
+  function updateChase(dt) {
+    if (chase === 'none') return;
+    if (chase === 'chasing') {
+      cleanTimer += dt;
+      santaZ = lerp(santaZ, 6.8, dt * 0.7);
+      if (cleanTimer > CHASE_CLEAN_TIME) {
+        chase = 'leaving';
+        showToast('🎉 甩掉聖誕老公公!');
+        Sfx.escaped();
+      }
+    } else if (chase === 'leaving') {
+      santaZ += dt * 24;
+      if (santaZ > 45) { chase = 'none'; santa.group.visible = false; }
+    }
+    santa.group.position.set(playerX * 0.6, 0, santaZ);
+    santa.group.rotation.y = Math.PI; // 面向玩家
+    santa.animate(animT * 1.5);
+  }
+
+  // --- HUD / 畫面 ---
+  let toastTimer = null;
+  function showToast(text, ms = 2400) {
+    toastEl.textContent = text;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+  }
+
+  function updateHUD() {
+    scoreEl.textContent = String(Math.floor(score)).padStart(6, '0');
+    coinEl.textContent = coins;
+    multEl.textContent = 'x' + mult;
+    speedFill.style.width = Math.round(clamp((speed - BASE_SPEED) / (MAX_SPEED - BASE_SPEED), 0, 1) * 100) + '%';
+  }
+
+  function updateCamera(dt) {
+    let sx = 0, sy = 0;
+    if (shakeT > 0) {
+      shakeT -= dt;
+      sx = rand(-0.25, 0.25) * shakeT * 2;
+      sy = rand(-0.25, 0.25) * shakeT * 2;
+    }
+    camera.position.x = playerX * 0.32 + sx;
+    camera.position.y = 6.4 + sy;
+    camera.lookAt(playerX * 0.5, 1.6, -8);
+  }
+
+  // --- 狀態控制 ---
+  function startGame() {
+    clearField();
+    state = 'playing';
+    speed = BASE_SPEED; rampSpeed = BASE_SPEED; elapsed = 0;
+    score = 0; coins = 0; mult = 1; distRun = 0;
+    lane = 1; playerX = 0; playerY = 0; vy = 0; grounded = true;
+    rolling = false; rollTimer = 0; invuln = 0; stumbleT = 0;
+    chase = 'none'; santa.group.visible = false;
+    distSinceRow = 18; nextGap = 26;
+    startOv.classList.remove('show');
+    overOv.classList.remove('show');
+    pauseOv.classList.remove('show');
+    Sfx.init(); Sfx.bgmStart();
+  }
+
+  function gameOver() {
+    state = 'over';
+    Sfx.caught(); Sfx.bgmStop();
+    finalScoreEl.textContent = Math.floor(score);
+    finalCoinEl.textContent = coins;
+    finalDistEl.textContent = Math.floor(distRun) + ' 公尺';
+    catchReasonEl.textContent = '被聖誕老公公抓住了!🎅';
+    overOv.classList.add('show');
+  }
+
+  function pauseGame() {
+    if (state !== 'playing') return;
+    state = 'paused';
+    pauseOv.classList.add('show');
+  }
+  function resumeGame() {
+    if (state !== 'paused') return;
+    state = 'playing';
+    pauseOv.classList.remove('show');
+    lastTime = performance.now();
+  }
+
+  // --- 輸入 ---
+  function doJump() {
+    if (!grounded || rolling) return;
+    vy = JUMP_V; grounded = false;
+    Sfx.jump();
+  }
+  function doRoll() {
+    if (grounded) {
+      if (!rolling) { rolling = true; rollTimer = ROLL_TIME; Sfx.roll(); }
+    } else {
+      vy = FAST_FALL_V; rollPending = true;
+    }
+  }
+  function moveLane(d) {
+    lane = clamp(lane + d, 0, 2);
+  }
+
+  addEventListener('keydown', e => {
+    const k = e.key;
+    if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) e.preventDefault();
+    if (state === 'menu' && (k === ' ' || k === 'Enter')) return startGame();
+    if (state === 'over' && (k === ' ' || k === 'Enter')) return startGame();
+    if (k === 'p' || k === 'P' || k === 'Escape') {
+      if (state === 'playing') pauseGame(); else if (state === 'paused') resumeGame();
+      return;
+    }
+    if (state !== 'playing') return;
+    if (k === 'ArrowLeft' || k === 'a' || k === 'A') moveLane(-1);
+    else if (k === 'ArrowRight' || k === 'd' || k === 'D') moveLane(1);
+    else if (k === 'ArrowUp' || k === 'w' || k === 'W' || k === ' ') doJump();
+    else if (k === 'ArrowDown' || k === 's' || k === 'S') doRoll();
+  });
+
+  // 觸控滑動
+  let touchX = 0, touchY = 0;
+  addEventListener('touchstart', e => {
+    touchX = e.touches[0].clientX; touchY = e.touches[0].clientY;
+  }, { passive: true });
+  addEventListener('touchend', e => {
+    if (state === 'menu' || state === 'over') return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    const dy = e.changedTouches[0].clientY - touchY;
+    if (Math.abs(dx) < 24 && Math.abs(dy) < 24) return;
+    if (Math.abs(dx) > Math.abs(dy)) moveLane(dx > 0 ? 1 : -1);
+    else if (dy < 0) doJump(); else doRoll();
+  }, { passive: true });
+
+  // 按鈕
+  $('startBtn').addEventListener('click', () => { Sfx.init(); Sfx.click(); startGame(); });
+  $('restartBtn').addEventListener('click', () => { Sfx.click(); startGame(); });
+  $('resumeBtn').addEventListener('click', () => { Sfx.click(); resumeGame(); });
+  $('pauseRestartBtn').addEventListener('click', () => { Sfx.click(); startGame(); });
+  $('pauseBtn').addEventListener('click', () => { Sfx.click(); pauseGame(); });
+  $('muteBtn').addEventListener('click', () => {
+    Sfx.init();
+    Sfx.setMuted(!Sfx.muted);
+    $('muteBtn').textContent = Sfx.muted ? '🔇' : '🔊';
+  });
+  addEventListener('blur', () => { if (state === 'playing') pauseGame(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state === 'playing') pauseGame();
+  });
+
+  // --- 主循環 ---
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.05, (now - lastTime) / 1000 || 0.016);
+    lastTime = now;
+
+    if (state === 'menu') {
+      // 選單背景:世界緩慢流動
+      World.update(6 * dt);
+      animT += dt;
+      player.group.position.set(0, 0, 0);
+      player.animate(animT * 1.2, 'run');
+      updateHUD();
+      renderer.render(scene, camera);
+      return;
+    }
+    if (state !== 'playing') {
+      renderer.render(scene, camera);
+      return;
+    }
+
+    // 速度遞增(撞擊後從低速回復)
+    elapsed += dt;
+    rampSpeed = Math.min(MAX_SPEED, BASE_SPEED + elapsed * ACCEL);
+    speed = Math.min(rampSpeed, speed + ACCEL * 2.2 * dt);
+    if (stumbleT > 0) stumbleT -= dt;
+
+    const dist = speed * dt;
+    distRun += dist;
+    score += dist * mult;
+
+    // 倍數:每 400 公尺 +1(上限 x8)
+    mult = Math.min(8, 1 + Math.floor(distRun / 400));
+
+    // 世界與物件移動
+    World.update(dist);
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      const o = obstacles[i];
+      o.group.position.z += dist;
+      if (o.group.position.z - o.halfLen > DESPAWN_Z) {
+        scene.remove(o.group);
+        obstacles.splice(i, 1);
+      }
+    }
+
+    // 玩家物理
+    updatePlayer(dt);
+
+    // 追逐者
+    updateChase(dt);
+
+    // 金幣:旋轉+收集
+    const px = playerX, py = playerY + 1.0, pz = 0;
+    for (let i = coinItems.length - 1; i >= 0; i--) {
+      const c = coinItems[i];
+      c.position.z += dist;
+      c.rotation.y += dt * 4;
+      if (c.position.z > DESPAWN_Z) {
+        scene.remove(c);
+        coinItems.splice(i, 1);
+        continue;
+      }
+      const dx = c.position.x - px, dy = c.position.y - py, dz = c.position.z - pz;
+      if (dx * dx + dy * dy + dz * dz < 1.44) {
+        coins++;
+        score += 25 * mult;
+        Sfx.coin();
+        scene.remove(c);
+        coinItems.splice(i, 1);
+      }
+    }
+
+    // 生成新列
+    distSinceRow += dist;
+    if (distSinceRow >= nextGap) spawnRow();
+
+    updateCamera(dt);
+    updateHUD();
+    renderer.render(scene, camera);
+  }
+
+  // 除錯鉤子(自動化測試用)
+  window.__subway = {
+    get state() { return state; },
+    get chase() { return chase; },
+    get speed() { return speed; },
+    get score() { return Math.floor(score); },
+    get playerX() { return playerX; },
+    get grounded() { return grounded; },
+    get rolling() { return rolling; },
+    forceCrash() { if (state === 'playing') crash(null); },
+    setInvuln(t) { invuln = t; },
+    setSpeed(v) {
+      speed = clamp(v, BASE_SPEED, MAX_SPEED);
+      elapsed = Math.max(elapsed, (speed - BASE_SPEED) / ACCEL); // 同步抬升 rampSpeed 上限
+    },
+    get cleanTimer() { return cleanTimer; },
+    get playerY() { return playerY; },
+    spawnCrate() {
+      const ob = Obstacles.makeCrateRamp();
+      ob.laneIdx = lane;
+      ob.group.position.set(LANES[lane], 0, -45);
+      obstacles.push(ob); scene.add(ob.group);
+    },
+  };
+
+  lastTime = performance.now();
+  requestAnimationFrame(loop);
+})();
