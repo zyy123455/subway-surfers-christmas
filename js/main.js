@@ -33,6 +33,12 @@
   let obstacles = [], coinItems = [], powerupItems = [];
   let distSinceRow = 0, nextGap = 30;
   let lastTime = 0, shakeT = 0;
+  let menuT = 0; // 選單動態預覽計時
+  // 道具計時器:約每 20 秒出現一個
+  let puTimer = 12;
+  // 老公公追擊狀態
+  let santa = null, santaActive = false, santaT = 0, santaZ = 10, curMul = 1;
+  let lastRowItems = []; // 最近一列的障礙物(道具放置用)
 
   // --- three.js 基礎 ---
   const scene = new THREE.Scene();
@@ -94,9 +100,9 @@
 
   function spawnCoinsForRow(items, z) {
     const occupied = new Set(items.map(o => o.laneIdx));
-    // 火车/平板车/斜坡箱车 → 车顶金币
+    // 火車/平板车/斜坡箱车/固定火車(帶斜坡) → 車頂金幣
     for (const o of items) {
-      if (o.pass === 'platform' || o.pass === 'crate') {
+      if (o.pass === 'platform' || o.pass === 'crate' || o.pass === 'platformRamp') {
         for (let i = 0; i < 4; i++) {
           addCoin(LANES[o.laneIdx], o.roofY + 1.0, z - o.halfLen + 2 + i * (o.halfLen * 2 - 4) / 3);
         }
@@ -129,19 +135,10 @@
       items.push(ob);
     }
     spawnCoinsForRow(items, z);
-    // 道具:隨機在空跑道出現(沿金幣路線)
-    if (Math.random() < 0.2) {
-      const occupied = new Set(items.map(o => o.laneIdx));
-      const freeLanes = [0, 1, 2].filter(l => !occupied.has(l));
-      if (freeLanes.length) {
-        const p = Powerups.make(pick(['magnet', 'shield', 'double']));
-        p.group.position.set(LANES[pick(freeLanes)], p.baseY, z);
-        scene.add(p.group);
-        powerupItems.push(p);
-      }
-    }
+    lastRowItems = items;
     distSinceRow = 0;
-    nextGap = clamp(speed * 1.15, 24, 48) + rand(-4, 8);
+    // 列距縮短:障礙排列更緊湊,不再有長段空白鐵軌
+    nextGap = clamp(speed * 0.85, 18, 30) + rand(-2, 6);
   }
 
   function clearField() {
@@ -200,6 +197,22 @@
         }
         continue;
       }
+      if (o.pass === 'platformRamp') {
+        // 固定火車:車頭前方附雪斜坡,沿坡跑上車頂站立;撞車側＝死亡
+        if (dx > o.halfW + 0.35) continue;
+        const zF = o.group.position.z + o.halfLen; // 車頭前緣(斜坡高端)
+        if (zF >= -o.rampL && zF <= 0) {
+          // 斜坡上:zF 越接近 0,坡道越高(0 → roofY)
+          support = Math.max(support, o.rampH * ((zF + o.rampL) / o.rampL));
+        } else if (zF > 0 && zF <= o.halfLen * 2) {
+          if (playerY >= o.roofY - 0.35) support = Math.max(support, o.roofY); // 站車頂
+          else if (invuln <= 0) return crash(o); // 撞上車側!
+        }
+        continue;
+      }
+      // 極近距離擦過(剛切換跑道、貼著車身通過)→ 標記擦撞
+      if (!o.wasNear && Math.abs(o.group.position.z) < o.halfLen + 0.7 &&
+          dx >= o.halfW + 0.55 && dx < o.halfW + 1.1) o.wasNear = true;
       if (dz > o.halfLen + 0.7 || dx > o.halfW + 0.55) continue;
 
       if (o.pass === 'platform') {
@@ -222,6 +235,8 @@
       if (invuln <= 0 && playerY < obY1 && playerY + hitH > obY0) {
         return crash(o);
       }
+      // 同跑道安全通過(跳過/滾過)→ 標記擦撞,觸發老公公追擊
+      if (!o.wasNear && (playerY >= obY1 || playerY + hitH <= obY0)) o.wasNear = true;
     }
 
     onRamp = onRampNow;
@@ -272,6 +287,41 @@
     Sfx.bgmStop();
   }
 
+  // --- 老公公追擊(擦撞障礙物後觸發) ---
+  function startSantaChase() {
+    if (state !== 'playing') return;
+    if (!santa) {
+      santa = makeSanta();
+      santa.group.visible = false;
+      scene.add(santa.group);
+    }
+    if (santaActive) { santaT = 0; return; } // 已在追:重置計時
+    santaActive = true;
+    santaT = 0;
+    santaZ = 11;
+    santa.group.position.set(playerX, 0, santaZ);
+    santa.group.visible = true;
+    Sfx.chaseStart();
+    showToast('🎅 老公公發現你了!速度變慢,快跑!');
+  }
+
+  function updateSanta(dt) {
+    if (!santaActive) return;
+    // 0-2s 逼近追擊 → 2-4s 玩家恢復速度、老公公落后 → 4-5.5s 退出畫面消失
+    if (santaT < 2) santaZ = lerp(11, 4.2, santaT / 2);
+    else if (santaT < 4) santaZ = lerp(4.2, 8, (santaT - 2) / 2);
+    else santaZ = lerp(8, 15, Math.min(1, (santaT - 4) / 1.5));
+    santa.group.position.x = lerp(santa.group.position.x, playerX, Math.min(1, dt * 4));
+    santa.group.position.z = santaZ;
+    santa.animate(animT * 1.6);
+    if (santaT >= 5.5) {
+      santaActive = false;
+      santa.group.visible = false;
+      Sfx.escaped();
+      showToast('💨 甩掉老公公了!速度恢復!');
+    }
+  }
+
   // --- 道具 ---
   function applyPowerup(type) {
     Sfx.powerup();
@@ -301,7 +351,8 @@
     scoreEl.textContent = String(Math.floor(score)).padStart(6, '0');
     coinEl.textContent = coins;
     multEl.textContent = 'x' + mult;
-    speedFill.style.width = Math.round(clamp((speed - BASE_SPEED) / (MAX_SPEED - BASE_SPEED), 0, 1) * 100) + '%';
+    const eff = speed * curMul; // 老公公追擊時顯示減速後的速度
+    speedFill.style.width = Math.round(clamp((eff - BASE_SPEED) / (MAX_SPEED - BASE_SPEED), 0, 1) * 100) + '%';
     // 道具狀態
     puMagnetEl.classList.toggle('on', magnetT > 0);
     if (magnetT > 0) puMagnetTEl.textContent = Math.ceil(magnetT);
@@ -331,6 +382,9 @@
     lane = 1; playerX = 0; playerY = 0; vy = 0; grounded = true;
     rolling = false; rollTimer = 0; invuln = 0;
     magnetT = 0; doubleT = 0; shieldActive = false; shieldBubble.visible = false;
+    santaActive = false; curMul = 1; puTimer = 12;
+    if (santa) santa.group.visible = false;
+    lastRowItems = [];
     player.group.rotation.x = 0;
     // 開場即在前方預放幾排障礙物,讓玩家早點遇到(約 4 秒後遇到第一排)
     for (let z = -55; z >= SPAWN_Z + 15; z -= 40) spawnRow(z);
@@ -433,11 +487,18 @@
     lastTime = now;
 
     if (state === 'menu') {
-      // 選單背景:世界緩慢流動
+      // 開始畫面:人物動態預覽(跑步＋偶爾跳躍),世界緩慢流動,鏡頭輕搖
       World.update(6 * dt);
-      animT += dt;
-      player.group.position.set(0, 0, 0);
-      player.animate(animT * 1.2, 'run');
+      animT += dt * 1.2;
+      menuT += dt;
+      const cyc = menuT % 4;
+      const st = (cyc > 2.6 && cyc < 3.4) ? 'jump' : 'run';
+      const jy = st === 'jump' ? Math.sin((cyc - 2.6) / 0.8 * Math.PI) * 1.5 : 0;
+      player.group.position.set(3.6, jy, 1.5);
+      player.animate(animT, st);
+      camera.position.x = Math.sin(menuT * 0.4) * 1.2;
+      camera.position.y = 5.2 + Math.sin(menuT * 0.3) * 0.3;
+      camera.lookAt(0, 0.9, -6);
       updateHUD();
       renderer.render(scene, camera);
       return;
@@ -461,7 +522,15 @@
     rampSpeed = Math.min(MAX_SPEED, BASE_SPEED + elapsed * ACCEL);
     speed = Math.min(rampSpeed, speed + ACCEL * 2.2 * dt);
 
-    const dist = speed * dt;
+    // 老公公追擊:前 2 秒減速一半,之後 2 秒漸回原速
+    if (santaActive) {
+      santaT += dt;
+      if (santaT < 2) curMul = 0.5;
+      else if (santaT < 4) curMul = lerp(0.5, 1, (santaT - 2) / 2);
+      else curMul = 1;
+    } else curMul = 1;
+
+    const dist = speed * curMul * dt;
     distRun += dist;
     score += dist * mult;
 
@@ -472,11 +541,31 @@
     if (magnetT > 0) magnetT = Math.max(0, magnetT - dt);
     if (doubleT > 0) doubleT = Math.max(0, doubleT - dt);
 
+    // 道具出現計時器:約每 20 秒一個,放在空跑道(沿金幣路線)
+    puTimer -= dt;
+    if (puTimer <= 0) {
+      puTimer = 20 + rand(-2, 3);
+      const occupied = new Set(lastRowItems.map(o => o.laneIdx));
+      const freeLanes = [0, 1, 2].filter(l => !occupied.has(l));
+      if (freeLanes.length) {
+        const p = Powerups.make(pick(['magnet', 'shield', 'double']));
+        p.group.position.set(LANES[pick(freeLanes)], p.baseY, SPAWN_Z);
+        scene.add(p.group);
+        powerupItems.push(p);
+      }
+    }
+
     // 世界與物件移動
     World.update(dist);
     for (let i = obstacles.length - 1; i >= 0; i--) {
       const o = obstacles[i];
-      o.group.position.z += dist;
+      o.group.position.z += dist + (o.trainSpeed || 0) * dt; // 動態火車迎面更快
+      if (o.tick) o.tick(dt, animT); // 警示燈閃爍/蒸汽動畫
+      // 擦撞偵測:同跑道擦身而過的障礙物已完全通過玩家 → 老公公追擊
+      if (o.wasNear && !o.grazed && o.group.position.z - o.halfLen > 0.3) {
+        o.grazed = true;
+        startSantaChase();
+      }
       if (o.group.position.z - o.halfLen > DESPAWN_Z) {
         scene.remove(o.group);
         obstacles.splice(i, 1);
@@ -485,6 +574,7 @@
 
     // 玩家物理
     updatePlayer(dt);
+    updateSanta(dt);
 
     // 金幣:旋轉+收集
     const px = playerX, py = playerY + 1.0, pz = 0;
@@ -584,6 +674,18 @@
     get magnetT() { return magnetT; },
     get doubleT() { return doubleT; },
     get shield() { return shieldActive; },
+    get santaActive() { return santaActive; },
+    get santaZ() { return santaZ; },
+    get curMul() { return curMul; },
+    get puTimer() { return puTimer; },
+    get obstacles() { return obstacles.map(o => ({ type: o.type, pass: o.pass, z: o.group.position.z, moving: !!o.moving })); },
+    triggerChase() { if (state === 'playing') startSantaChase(); },
+    spawnTrain(moving) {
+      const ob = Obstacles.makeTrain(!!moving);
+      ob.laneIdx = lane;
+      ob.group.position.set(LANES[lane], 0, -40);
+      obstacles.push(ob); scene.add(ob.group);
+    },
   };
 
   lastTime = performance.now();

@@ -90,6 +90,8 @@
     backdrop-filter: blur(4px);
   }
   .overlay.show { display: flex; }
+  /* 開始畫面:降低模糊與暗度,讓人物動態預覽清楚可見 */
+  #startOverlay { background: radial-gradient(ellipse at center, rgba(50, 40, 100, 0.15), rgba(25, 18, 55, 0.45)); backdrop-filter: blur(0px); }
   .panel {
     text-align: center; color: #fff; padding: 40px 56px; border-radius: 28px;
     background: linear-gradient(160deg, rgba(90, 80, 160, 0.85), rgba(45, 35, 90, 0.92));

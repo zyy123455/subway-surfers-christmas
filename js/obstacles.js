@@ -129,9 +129,10 @@ const Obstacles = {
   },
 
   // --- 聖誕列車(高,閃避或站車頂) ---
-  makeTrain(withRampCompanion = false) {
+  // moving=true:迎面而來的動態火車(只閃避);moving=false:固定火車,前端附斜坡可跑上車頂
+  makeTrain(moving = false) {
     const g = new THREE.Group();
-    const len = rand(15, 20);
+    const len = moving ? rand(14, 18) : rand(15, 20);
     const W = 3.3, H = 3.1;
     // 車身(聖誕紅)
     const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, len),
@@ -197,9 +198,84 @@ const Obstacles = {
       gift.rotation.y = rand(0, Math.PI);
       g.add(gift);
     }
+
+    const roofY = H + 0.68;
+
+    if (moving) {
+      // ===== 動態火車:車頂警示燈(閃爍)+ 前輪Smoke sprite =====
+      const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff5533 });
+      const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), beaconMat);
+      beacon.position.set(0, H + 1.0, len / 2 - 2.5);
+      g.add(beacon);
+      const glowTex = makeCircleSprite('rgba(255,120,60,0.95)', 'rgba(255,80,30,0)');
+      const beaconGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      beaconGlow.scale.set(2.2, 2.2, 1);
+      beaconGlow.position.copy(beacon.position);
+      g.add(beaconGlow);
+      // 車頭蒸汽(三個上升的煙球)
+      const smokeMat = new THREE.SpriteMaterial({
+        map: makeCircleSprite('rgba(240,240,250,0.55)', 'rgba(240,240,250,0)'),
+        transparent: true, depthWrite: false,
+      });
+      const smokes = [];
+      for (let i = 0; i < 3; i++) {
+        const sm = new THREE.Sprite(smokeMat.clone());
+        sm.material.opacity = 0.55 - i * 0.12;
+        sm.position.set(rand(-0.4, 0.4), H + 0.4, len / 2 - 1 - i * 0.8);
+        sm.scale.set(1.2, 1.2, 1);
+        g.add(sm);
+        smokes.push(sm);
+      }
+      return {
+        group: g, type: 'TRAIN', halfLen: len / 2, halfW: W / 2 + 0.15,
+        pass: 'platform', roofY,
+        moving: true, trainSpeed: rand(4.5, 8),
+        // 動態效果:警示燈閃爍 + 蒸汽飄散
+        tick(dt, t) {
+          const pulse = 0.5 + 0.5 * Math.sin(t * 9);
+          beacon.scale.setScalar(0.8 + pulse * 0.5);
+          beaconGlow.material.opacity = 0.35 + pulse * 0.6;
+          for (let i = 0; i < smokes.length; i++) {
+            const sm = smokes[i];
+            sm.position.y += dt * (1.1 + i * 0.25);
+            sm.material.opacity -= dt * 0.55;
+            const s = 1.2 + (1.1 - sm.material.opacity) * 1.6;
+            sm.scale.set(s, s, 1);
+            if (sm.material.opacity <= 0.05) { // 循環
+              sm.position.set(rand(-0.4, 0.4), H + 0.4, len / 2 - 1 - i * 0.8);
+              sm.material.opacity = 0.55;
+            }
+          }
+        },
+      };
+    }
+
+    // ===== 固定火車:車頭前方(+z,玩家迎面端)加雪斜坡,可跑上車頂 =====
+    const rampL = 7;
+    const wedge = new THREE.Mesh(makeWedgeGeometry(W, roofY, rampL),
+      new THREE.MeshLambertMaterial({ color: 0xf0ebfa }));
+    wedge.rotation.y = Math.PI; // 低緣 → +z(迎面端)
+    wedge.position.z = len / 2 + rampL / 2; // 斜坡附著在車頭前方
+    wedge.castShadow = true; wedge.receiveShadow = true;
+    g.add(wedge);
+    // 斜坡兩側拐杖糖護欄(沿坡面)
+    for (const sx of [-1, 1]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, rampL * 1.05), this.candyMat(3, 1));
+      rail.position.set(sx * (W / 2 - 0.08), roofY / 2 + 0.12, len / 2 + rampL / 2);
+      rail.rotation.x = Math.atan2(roofY, rampL);
+      g.add(rail);
+    }
+    // 斜坡底入口警示牌
+    const warn = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.5, 0.08),
+      new THREE.MeshPhongMaterial({ color: 0xffc93c }));
+    warn.position.set(0, 0.55, len / 2 + rampL + 0.3);
+    g.add(warn);
     return {
       group: g, type: 'TRAIN', halfLen: len / 2, halfW: W / 2 + 0.15,
-      pass: 'platform', roofY: H + 0.68,
+      pass: 'platformRamp', roofY, rampL, rampH: roofY,
+      moving: false,
     };
   },
 
@@ -360,7 +436,7 @@ const Obstacles = {
     for (const sx of [-1, 1]) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, rampL * 1.05), this.candyMat(3, 1));
       rail.position.set(sx * (W / 2 - 0.08), roofH / 2 + 0.12, totalL / 2 - rampL / 2);
-      rail.rotation.x = -Math.atan2(roofH, rampL);
+      rail.rotation.x = Math.atan2(roofH, rampL);
       g.add(rail);
     }
     // 箱體(可站的屋頂):大木箱+禮物堆外觀
@@ -545,13 +621,14 @@ const Obstacles = {
     return { group: g, type: 'SIGN', halfLen: 0.45, halfW: 0.6, pass: 'block' };
   },
 
-  // --- 生成器:依模式放置一排障礙,保證至少一條通道 ---
+  // --- 生成器:隨機組合模式,保證至少一條通道 ---
   spawnRow(z, speed) {
     const items = [];
-    const patterns = speed < 19
-      ? ['single', 'single', 'hurdleRow', 'gateRow', 'twoTrain', 'mixed', 'giftRow', 'pylonRow', 'crateRamp']
-      : ['single', 'hurdleRow', 'gateRow', 'twoTrain', 'mixed', 'trainRamp', 'snowmanLamp', 'flatRow',
-         'crateRamp', 'barricadeRow', 'pileRow', 'ssMix'];
+    // 依速度解鎖模式;低速時避開高難度組合
+    const easy = ['single', 'single', 'hurdleRow', 'gateRow', 'mixed', 'giftRow', 'pylonRow', 'crateRamp', 'single', 'twoTrain'];
+    const hard = ['single', 'hurdleRow', 'gateRow', 'twoTrain', 'mixed', 'trainRamp', 'snowmanLamp', 'flatRow',
+      'crateRamp', 'barricadeRow', 'pileRow', 'ssMix', 'movingTrain', 'trainMix', 'movingTrain'];
+    const patterns = speed < 19 ? easy : hard;
 
     const laneIdx = [0, 1, 2];
     const shuffle = () => { for (let i = 2; i > 0; i--) { const j = randInt(0, i); [laneIdx[i], laneIdx[j]] = [laneIdx[j], laneIdx[i]]; } };
@@ -562,6 +639,11 @@ const Obstacles = {
       items.push(ob);
       return ob;
     };
+    // 隨機火車:一半機會是動態火車
+    const train = () => this.makeTrain(Math.random() < 0.45);
+    // 隨機小障礙池(直接回傳建好的障礙物)
+    const smallOb = () => pick([() => this.makeHurdle(), () => this.makePylon(), () => this.makeGate(),
+      () => this.makeGifts(), () => this.makeBarricade(), () => this.makeSign()])();
 
     const pattern = pick(patterns);
     shuffle();
@@ -570,6 +652,8 @@ const Obstacles = {
       case 'single': {
         add(pick([() => this.makeHurdle(), () => this.makeSnowman(), () => this.makeTrafficLight(),
           () => this.makeGifts(), () => this.makePylon(), () => this.makeBarricade(), () => this.makeSign()]), laneIdx[0]);
+        // 隨機加碼:35% 另一跑道再放一個小障礙
+        if (Math.random() < 0.35) add(smallOb, laneIdx[1], rand(-3, 3));
         break;
       }
       case 'hurdleRow': { // 三條跑道皆跨欄→跳
@@ -597,25 +681,35 @@ const Obstacles = {
         for (let i = 0; i < 3; i++) add(() => this.makeGate(), i, rand(-0.5, 0.5));
         break;
       }
-      case 'twoTrain': { // 兩列火車,一條空隙
-        add(() => this.makeTrain(), laneIdx[0]);
-        add(() => this.makeTrain(), laneIdx[1]);
+      case 'twoTrain': { // 兩列火車(隨機動/靜),一條空隙
+        add(train, laneIdx[0], rand(-2, 2));
+        add(train, laneIdx[1], rand(-2, 2));
+        break;
+      }
+      case 'movingTrain': { // 動態火車獨佔跑道+其他道小障礙
+        add(() => this.makeTrain(true), laneIdx[0]);
+        if (Math.random() < 0.6) add(smallOb, laneIdx[1], rand(-4, 4));
+        break;
+      }
+      case 'trainMix': { // 固定火車(有斜坡)+動態火車
+        add(() => this.makeTrain(false), laneIdx[0]);
+        add(() => this.makeTrain(true), laneIdx[1], rand(-6, 6));
         break;
       }
       case 'mixed': {
-        add(() => this.makeTrain(), laneIdx[0]);
+        add(train, laneIdx[0]);
         add(pick([() => this.makeGate(), () => this.makeHurdle()]), laneIdx[1], rand(-2, 2));
         break;
       }
-      case 'trainRamp': { // 雪坡+火車,飛上火車吃幣
-        const train = add(() => this.makeTrain(), laneIdx[0]);
-        add(() => this.makeRamp(), laneIdx[0], -(train.halfLen + 7));
+      case 'trainRamp': { // 雪坡+固定火車,飛上火車吃幣
+        const tr = add(() => this.makeTrain(false), laneIdx[0]);
+        add(() => this.makeRamp(), laneIdx[0], -(tr.halfLen + 7));
         break;
       }
-      case 'crateRamp': { // 斜坡箱車:跑上箱頂,其他道放小障礙
+      case 'crateRamp': { // 斜坡箱車:跑上箱頂,其他道隨機小障礙
         const crate = add(() => this.makeCrateRamp(), laneIdx[0]);
         if (Math.random() < 0.55) {
-          add(pick([() => this.makeHurdle(), () => this.makePylon(), () => this.makeGate()]), laneIdx[1], rand(-3, 3));
+          add(smallOb, laneIdx[1], rand(-3, 3));
         }
         break;
       }
@@ -627,10 +721,11 @@ const Obstacles = {
       case 'snowmanLamp': {
         add(() => this.makeSnowman(), laneIdx[0]);
         add(() => this.makeTrafficLight(), laneIdx[1]);
+        if (Math.random() < 0.4) add(smallOb, laneIdx[2], rand(-3, 3));
         break;
       }
       case 'ssMix': { // SS 綜合關卡:火車+滾+跳+閃避混合
-        add(() => this.makeTrain(), laneIdx[0]);
+        add(train, laneIdx[0]);
         add(() => this.makeGate(), laneIdx[1], rand(-2, 2));
         add(pick([() => this.makePile(), () => this.makeSign()]), laneIdx[2], rand(-4, 4));
         break;
