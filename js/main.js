@@ -525,8 +525,8 @@
     // 老公公追擊:前 2 秒減速一半,之後 2 秒漸回原速
     if (santaActive) {
       santaT += dt;
-      if (santaT < 2) curMul = 0.5;
-      else if (santaT < 4) curMul = lerp(0.5, 1, (santaT - 2) / 2);
+      if (santaT < 2) curMul = 0.75;
+      else if (santaT < 4) curMul = lerp(0.75, 1, (santaT - 2) / 2);
       else curMul = 1;
     } else curMul = 1;
 
