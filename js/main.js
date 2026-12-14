@@ -16,8 +16,6 @@
   const HIT_H = 2.3, ROLL_H = 1.25;
   const BASE_SPEED = 13, MAX_SPEED = 30, ACCEL = 0.10;
   const SPAWN_Z = -270, DESPAWN_Z = 22;
-  const CHASE_CLEAN_TIME = 9;
-  const INVULN_TIME = 1.6;
 
   // --- 狀態 ---
   let state = 'menu';
@@ -26,9 +24,10 @@
   let lane = 1, playerX = 0, playerY = 0, vy = 0, grounded = true;
   let rolling = false, rollTimer = 0, invuln = 0;
   let onRamp = false;
-  let chase = 'none';
-  let santaZ = 20, cleanTimer = 0, animT = 0;
-  let obstacles = [], coinItems = [];
+  let animT = 0, deathT = 0;
+  // 道具狀態
+  let magnetT = 0, doubleT = 0, shieldActive = false;
+  let obstacles = [], coinItems = [], powerupItems = [];
   let distSinceRow = 0, nextGap = 30;
   let lastTime = 0, shakeT = 0;
 
@@ -53,10 +52,17 @@
   World.build(scene);
   const player = makePlayer();
   scene.add(player.group);
-  const santa = makeSanta();
-  santa.group.visible = false;
-  santa.group.position.set(0, 0, 20);
-  scene.add(santa.group);
+  // 護盾泡泡(跟隨玩家,護盾生效時顯示)
+  const shieldBubble = new THREE.Mesh(
+    new THREE.SphereGeometry(1.35, 16, 12),
+    new THREE.MeshPhongMaterial({
+      color: 0x6fd6ff, transparent: true, opacity: 0.22,
+      emissive: 0x2288cc, depthWrite: false,
+    })
+  );
+  shieldBubble.position.y = 1.0;
+  shieldBubble.visible = false;
+  player.group.add(shieldBubble);
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
@@ -127,7 +133,8 @@
   function clearField() {
     for (const o of obstacles) scene.remove(o.group);
     for (const c of coinItems) scene.remove(c);
-    obstacles = []; coinItems = [];
+    for (const p of powerupItems) scene.remove(p.group);
+    obstacles = []; coinItems = []; powerupItems = [];
   }
 
   // --- 物理/碰撞更新 ---
@@ -168,13 +175,14 @@
         continue;
       }
       if (o.pass === 'crate') {
-        // 斜坡箱車:沿斜坡跑上箱頂站立(不飛出)
+        // 高斜坡箱車:沿斜坡跑上箱頂站立;箱頂太高,直接跳會撞箱側
         if (dx > o.halfW + 0.35) continue;
         const zF = o.group.position.z + o.halfLen; // 障礙物前緣(+z)
         if (zF >= 0 && zF <= o.rampL) {
           support = Math.max(support, o.rampH * (zF / o.rampL)); // 坡道上,漸升
         } else if (zF > o.rampL && zF <= o.rampL + o.crateLen) {
-          support = Math.max(support, o.roofY); // 箱頂
+          if (playerY >= o.roofY - 0.35) support = Math.max(support, o.roofY); // 已沿坡道來,站箱頂
+          else if (invuln <= 0) return crash(o); // 撞上箱側!
         }
         continue;
       }
@@ -231,45 +239,23 @@
   }
   let rollPending = false;
 
-  // --- 撞擊與追逐 ---
-  let stumbleT = 0;
-
+  // --- 撞擊(直接死亡;護盾可擋一次) ---
   function crash(o) {
-    if (invuln > 0) return;
+    if (invuln > 0 || state !== 'playing') return;
+    if (shieldActive) {
+      shieldActive = false;
+      shieldBubble.visible = false;
+      invuln = 1.4; // 短無敵,避免連撞
+      shakeT = 0.35;
+      Sfx.crash();
+      showToast('🛡 護盾替你擋下了撞擊!');
+      return;
+    }
     Sfx.crash();
-    shakeT = 0.45;
-    mult = 1;
-    stumbleT = 1.1;
-    speed *= 0.45;
-    invuln = INVULN_TIME;
-    if (chase === 'chasing') {
-      return gameOver(); // 被抓住!
-    }
-    chase = 'chasing';
-    santaZ = 19;
-    cleanTimer = 0;
-    santa.group.visible = true;
-    showToast('⚠ 聖誕老公公追來了!再撞到他就完蛋!');
-    Sfx.chaseStart();
-  }
-
-  function updateChase(dt) {
-    if (chase === 'none') return;
-    if (chase === 'chasing') {
-      cleanTimer += dt;
-      santaZ = lerp(santaZ, 6.8, dt * 0.7);
-      if (cleanTimer > CHASE_CLEAN_TIME) {
-        chase = 'leaving';
-        showToast('🎉 甩掉聖誕老公公!');
-        Sfx.escaped();
-      }
-    } else if (chase === 'leaving') {
-      santaZ += dt * 24;
-      if (santaZ > 45) { chase = 'none'; santa.group.visible = false; }
-    }
-    santa.group.position.set(playerX * 0.6, 0, santaZ);
-    santa.group.rotation.y = Math.PI; // 面向玩家
-    santa.animate(animT * 1.5);
+    shakeT = 0.6;
+    state = 'dying';
+    deathT = 0;
+    Sfx.bgmStop();
   }
 
   // --- HUD / 畫面 ---
@@ -307,8 +293,9 @@
     speed = BASE_SPEED; rampSpeed = BASE_SPEED; elapsed = 0;
     score = 0; coins = 0; mult = 1; distRun = 0;
     lane = 1; playerX = 0; playerY = 0; vy = 0; grounded = true;
-    rolling = false; rollTimer = 0; invuln = 0; stumbleT = 0;
-    chase = 'none'; santa.group.visible = false;
+    rolling = false; rollTimer = 0; invuln = 0;
+    magnetT = 0; doubleT = 0; shieldActive = false; shieldBubble.visible = false;
+    player.group.rotation.x = 0;
     distSinceRow = 18; nextGap = 26;
     startOv.classList.remove('show');
     overOv.classList.remove('show');
@@ -318,11 +305,11 @@
 
   function gameOver() {
     state = 'over';
-    Sfx.caught(); Sfx.bgmStop();
+    Sfx.bgmStop();
     finalScoreEl.textContent = Math.floor(score);
     finalCoinEl.textContent = coins;
     finalDistEl.textContent = Math.floor(distRun) + ' 公尺';
-    catchReasonEl.textContent = '被聖誕老公公抓住了!🎅';
+    catchReasonEl.textContent = '撞上了!🎄 再挑戰一次!';
     overOv.classList.add('show');
   }
 
@@ -417,6 +404,15 @@
       renderer.render(scene, camera);
       return;
     }
+    if (state === 'dying') {
+      // 死亡動畫:向後倒下,稍後進入結算
+      deathT += dt;
+      player.group.rotation.x = Math.min(1.5, deathT * 3.5);
+      updateCamera(dt);
+      renderer.render(scene, camera);
+      if (deathT > 1.1) { player.group.rotation.x = 0; gameOver(); }
+      return;
+    }
     if (state !== 'playing') {
       renderer.render(scene, camera);
       return;
@@ -426,7 +422,6 @@
     elapsed += dt;
     rampSpeed = Math.min(MAX_SPEED, BASE_SPEED + elapsed * ACCEL);
     speed = Math.min(rampSpeed, speed + ACCEL * 2.2 * dt);
-    if (stumbleT > 0) stumbleT -= dt;
 
     const dist = speed * dt;
     distRun += dist;
@@ -448,9 +443,6 @@
 
     // 玩家物理
     updatePlayer(dt);
-
-    // 追逐者
-    updateChase(dt);
 
     // 金幣:旋轉+收集
     const px = playerX, py = playerY + 1.0, pz = 0;
@@ -485,7 +477,6 @@
   // 除錯鉤子(自動化測試用)
   window.__subway = {
     get state() { return state; },
-    get chase() { return chase; },
     get speed() { return speed; },
     get score() { return Math.floor(score); },
     get playerX() { return playerX; },
@@ -497,7 +488,6 @@
       speed = clamp(v, BASE_SPEED, MAX_SPEED);
       elapsed = Math.max(elapsed, (speed - BASE_SPEED) / ACCEL); // 同步抬升 rampSpeed 上限
     },
-    get cleanTimer() { return cleanTimer; },
     get playerY() { return playerY; },
     spawnCrate() {
       const ob = Obstacles.makeCrateRamp();

@@ -8,7 +8,7 @@
 //  RAMP     雪坡               → 衝上去飛上火車
 //  SNOWMAN  雪人               → 換道閃避
 //  LIGHT    紅綠燈/路燈        → 換道閃避
-//  CRATE    禮物箱+斜坡        → 沿斜坡跑上箱頂(可站立)
+//  CRATE    高禮物箱+斜坡      → 箱頂太高跳不上去,必須沿斜坡跑上箱頂
 //  BARRICADE 條紋圍欄(SS木柵)  → 跳過
 //  PYLON    拐杖糖交通錐       → 跳過
 //  PILE     木箱堆(SS block pile)→ 換道閃避
@@ -346,7 +346,8 @@ const Obstacles = {
   // --- 禮物箱+斜坡(沿斜坡跑上箱頂,Subway Surfers 的雪坡×箱車組合) ---
   makeCrateRamp() {
     const g = new THREE.Group();
-    const rampL = 4, crateLen = 3, W = 2.7, roofH = 1.9;
+    // 高箱:roofY≈3.03 高於跳躍極限≈2.47,直接跳會撞箱側,必須走斜坡
+    const rampL = 4, crateLen = 3, W = 2.7, roofH = 2.9;
     const totalL = rampL + crateLen; // 7
     // 斜坡:低緣朝 +z(玩家迎面方向),高緣接箱頂
     const wedge = new THREE.Mesh(makeWedgeGeometry(W, roofH, rampL),
