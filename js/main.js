@@ -38,6 +38,7 @@
   let puTimer = 12;
   // 老公公追擊狀態
   let santa = null, santaActive = false, santaT = 0, santaZ = 10, curMul = 1;
+  let deathReason = ''; // 結算畫面顯示的死因(擦撞追擊中再失誤等)
   let lastRowItems = []; // 最近一列的障礙物(道具放置用)
 
   // --- three.js 基礎 ---
@@ -193,7 +194,10 @@
           support = Math.max(support, o.rampH * (zF / o.rampL)); // 坡道上,漸升
         } else if (zF > o.rampL && zF <= o.rampL + o.crateLen) {
           if (playerY >= o.roofY - 0.35) support = Math.max(support, o.roofY); // 已沿坡道來,站箱頂
-          else if (invuln <= 0) return crash(o); // 撞上箱側!
+          else if (invuln <= 0) {
+            if (dx > o.halfW) { if (graze(o)) return; } // 身體邊緣碰到箱側→擦撞
+            else return crash(o); // 正面撞上箱側!
+          }
         }
         continue;
       }
@@ -206,20 +210,21 @@
           support = Math.max(support, o.rampH * ((zF + o.rampL) / o.rampL));
         } else if (zF > 0 && zF <= o.halfLen * 2) {
           if (playerY >= o.roofY - 0.35) support = Math.max(support, o.roofY); // 站車頂
-          else if (invuln <= 0) return crash(o); // 撞上車側!
+          else if (invuln <= 0) {
+            if (dx > o.halfW) { if (graze(o)) return; } // 身體邊緣碰到車側→擦撞
+            else return crash(o); // 正面撞上車側!
+          }
         }
         continue;
       }
-      // 極近距離擦過(剛切換跑道、貼著車身通過)→ 標記擦撞
-      if (!o.wasNear && Math.abs(o.group.position.z) < o.halfLen + 0.7 &&
-          dx >= o.halfW + 0.55 && dx < o.halfW + 1.1) o.wasNear = true;
       if (dz > o.halfLen + 0.7 || dx > o.halfW + 0.55) continue;
 
       if (o.pass === 'platform') {
         if (playerY >= o.roofY - 0.4) {
           support = Math.max(support, o.roofY); // 可站立車頂
         } else if (invuln <= 0) {
-          return crash(o); // 撞車身
+          if (dx > o.halfW) { if (graze(o)) return; } // 身體邊緣碰到車身→擦撞
+          else return crash(o); // 正面撞車身
         }
         continue;
       }
@@ -233,10 +238,14 @@
         : o.type === 'SNOWMAN' ? 3.0
         : 4.0;
       if (invuln <= 0 && playerY < obY1 && playerY + hitH > obY0) {
-        return crash(o);
+        // 擦撞 vs 正面碰撞:身體邊緣碰到(水平)或淺淺蹭到(垂直)→擦撞;深度重疊→正面碰撞
+        const vOverlap = Math.min(obY1, playerY + hitH) - Math.max(obY0, playerY);
+        if (dx > o.halfW || vOverlap < 0.4) {
+          if (graze(o)) return; // 擦撞(追擊中再擦撞→死亡)
+        } else {
+          return crash(o); // 整個角色正面撞上
+        }
       }
-      // 同跑道安全通過(跳過/滾過)→ 標記擦撞,觸發老公公追擊
-      if (!o.wasNear && (playerY >= obY1 || playerY + hitH <= obY0)) o.wasNear = true;
     }
 
     onRamp = onRampNow;
@@ -269,7 +278,7 @@
   let rollPending = false;
 
   // --- 撞擊(直接死亡;護盾可擋一次) ---
-  function crash(o) {
+  function crash(o, reason) {
     if (invuln > 0 || state !== 'playing') return;
     if (shieldActive) {
       shieldActive = false;
@@ -280,11 +289,31 @@
       showToast('🛡 護盾替你擋下了撞擊!');
       return;
     }
+    deathReason = reason || '';
     Sfx.crash();
     shakeT = 0.6;
     state = 'dying';
     deathT = 0;
     Sfx.bgmStop();
+  }
+
+  // --- 擦撞(身體部分碰到障礙物=失誤 → 老公公追擊;追擊中又擦撞 → 遊戲結束) ---
+  // 回傳 true 代表玩家已死亡(追擊中再失誤)
+  function graze(o) {
+    if (invuln > 0 || state !== 'playing') return false;
+    if (o.grazed) return false; // 同一個障礙物不重複觸發
+    o.grazed = true;
+    if (santaActive) {
+      // 追擊中又失誤 → 遊戲結束
+      crash(o, '🎅 又失誤了!老公公追上你了!');
+      return true;
+    }
+    invuln = 1.2; // 短無敵,避免同一瞬間重複觸發
+    shakeT = 0.3;
+    Sfx.crash();
+    startSantaChase();
+    showToast('⚠️ 擦撞到障礙物!老公公追來了,別再失誤!');
+    return false;
   }
 
   // --- 老公公追擊(擦撞障礙物後觸發) ---
@@ -383,6 +412,7 @@
     rolling = false; rollTimer = 0; invuln = 0;
     magnetT = 0; doubleT = 0; shieldActive = false; shieldBubble.visible = false;
     santaActive = false; curMul = 1; puTimer = 12;
+    deathReason = '';
     if (santa) santa.group.visible = false;
     lastRowItems = [];
     player.group.rotation.x = 0;
@@ -401,7 +431,7 @@
     finalScoreEl.textContent = Math.floor(score);
     finalCoinEl.textContent = coins;
     finalDistEl.textContent = Math.floor(distRun) + ' 公尺';
-    catchReasonEl.textContent = '撞上了!🎄 再挑戰一次!';
+    catchReasonEl.textContent = deathReason || '撞上了!🎄 再挑戰一次!';
     overOv.classList.add('show');
   }
 
@@ -561,11 +591,6 @@
       const o = obstacles[i];
       o.group.position.z += dist + (o.trainSpeed || 0) * dt; // 動態火車迎面更快
       if (o.tick) o.tick(dt, animT); // 警示燈閃爍/蒸汽動畫
-      // 擦撞偵測:同跑道擦身而過的障礙物已完全通過玩家 → 老公公追擊
-      if (o.wasNear && !o.grazed && o.group.position.z - o.halfLen > 0.3) {
-        o.grazed = true;
-        startSantaChase();
-      }
       if (o.group.position.z - o.halfLen > DESPAWN_Z) {
         scene.remove(o.group);
         obstacles.splice(i, 1);
@@ -680,6 +705,7 @@
     get puTimer() { return puTimer; },
     get obstacles() { return obstacles.map(o => ({ type: o.type, pass: o.pass, z: o.group.position.z, moving: !!o.moving })); },
     triggerChase() { if (state === 'playing') startSantaChase(); },
+    forceGraze() { if (state === 'playing') graze({ grazed: false }); },
     spawnTrain(moving) {
       const ob = Obstacles.makeTrain(!!moving);
       ob.laneIdx = lane;
