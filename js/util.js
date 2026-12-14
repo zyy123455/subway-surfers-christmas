@@ -120,6 +120,11 @@ const Sfx = {
     src.start(t0);
   },
   coin() { this.tone(988, 0.08, 'sine', 0.12); this.tone(1319, 0.14, 'sine', 0.12, 0.07); },
+  powerup() {
+    this.tone(523, 0.1, 'triangle', 0.1);
+    this.tone(784, 0.1, 'triangle', 0.1, 0.09);
+    this.tone(1047, 0.18, 'triangle', 0.1, 0.18);
+  },
   jump() { this.tone(280, 0.18, 'sine', 0.1, 0, 620); },
   roll() { this.tone(160, 0.12, 'square', 0.05, 0, 90); },
   crash() { this.noise(0.25, 0.25); this.tone(90, 0.3, 'sawtooth', 0.18, 0, 45); },

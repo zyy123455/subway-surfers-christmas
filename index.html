@@ -45,6 +45,17 @@
     box-shadow: 0 2px 8px rgba(215, 38, 44, .5);
   }
 
+  #powerupHud { top: 122px; right: 14px; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  .puPill {
+    display: none; align-items: center; gap: 6px;
+    background: rgba(30, 25, 60, 0.6); color: #fff;
+    border-radius: 999px; padding: 5px 13px; font-size: 14px; font-weight: 700;
+    backdrop-filter: blur(6px); box-shadow: 0 2px 10px rgba(20, 10, 50, .4);
+    white-space: nowrap;
+  }
+  .puPill.on { display: inline-flex; }
+  .puPill b { color: #ffe27a; font-variant-numeric: tabular-nums; }
+
   #bottomLeft { bottom: 16px; left: 14px; width: 190px; }
   #speedLabel {
     color: rgba(255,255,255,.85); font-size: 12px; font-weight: 700;
@@ -139,6 +150,11 @@
     <div id="coinRow"><span class="coinIco">🪙</span><span id="coinCount">0</span></div><br>
     <div id="mult">x1</div>
   </div>
+  <div class="hud" id="powerupHud">
+    <span class="puPill" id="puMagnet">🧲 磁鐵 <b id="puMagnetT">10</b>s</span>
+    <span class="puPill" id="puShield">🛡️ 護盾(擋一次)</span>
+    <span class="puPill" id="puDouble">✨ 金幣x2 <b id="puDoubleT">10</b>s</span>
+  </div>
   <div class="hud" id="bottomLeft">
     <div id="speedLabel">🚀 速度</div>
     <div id="speedBar"><div id="speedFill"></div></div>
@@ -155,6 +171,7 @@
         <b>←</b><b>→</b> 或 <b>A</b><b>D</b> 換跑道 &nbsp;·&nbsp;
         <b>↑</b> / <b>空白鍵</b> 跳躍 &nbsp;·&nbsp; <b>↓</b> 翻滾<br>
         手機:滑動畫面即可操作 &nbsp;·&nbsp; <b>P</b> 暫停<br>
+        沿途記得撿道具:🧲 磁鐵 · 🛡️ 護盾 · ✨ 金幣x2<br>
         撞到障礙物就結束了——挑戰最遠距離!
       </div>
     </div>
@@ -191,6 +208,7 @@
   <script src="js/world.js"></script>
   <script src="js/characters.js"></script>
   <script src="js/obstacles.js"></script>
+  <script src="js/powerups.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

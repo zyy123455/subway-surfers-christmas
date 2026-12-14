@@ -7,6 +7,9 @@
   const startOv = $('startOverlay'), overOv = $('gameOverOverlay'), pauseOv = $('pauseOverlay');
   const finalScoreEl = $('finalScore'), finalCoinEl = $('finalCoin'), finalDistEl = $('finalDist');
   const catchReasonEl = $('catchReason');
+  const puMagnetEl = $('puMagnet'), puMagnetTEl = $('puMagnetT');
+  const puShieldEl = $('puShield');
+  const puDoubleEl = $('puDouble'), puDoubleTEl = $('puDoubleT');
 
   // --- 常數 ---
   const GRAVITY = -55;
@@ -126,6 +129,17 @@
       items.push(ob);
     }
     spawnCoinsForRow(items, SPAWN_Z);
+    // 道具:隨機在空跑道出現(沿金幣路線)
+    if (Math.random() < 0.2) {
+      const occupied = new Set(items.map(o => o.laneIdx));
+      const freeLanes = [0, 1, 2].filter(l => !occupied.has(l));
+      if (freeLanes.length) {
+        const p = Powerups.make(pick(['magnet', 'shield', 'double']));
+        p.group.position.set(LANES[pick(freeLanes)], p.baseY, SPAWN_Z);
+        scene.add(p.group);
+        powerupItems.push(p);
+      }
+    }
     distSinceRow = 0;
     nextGap = clamp(speed * 1.15, 24, 48) + rand(-4, 8);
   }
@@ -258,6 +272,22 @@
     Sfx.bgmStop();
   }
 
+  // --- 道具 ---
+  function applyPowerup(type) {
+    Sfx.powerup();
+    if (type === 'magnet') {
+      magnetT = 10;
+      showToast('🧲 磁鐵啟動!10 秒自動吸附附近金幣');
+    } else if (type === 'shield') {
+      shieldActive = true;
+      shieldBubble.visible = true;
+      showToast('🛡️ 護盾啟動!可抵擋一次撞擊');
+    } else if (type === 'double') {
+      doubleT = 10;
+      showToast('✨ 金幣加倍!10 秒內金幣 x2');
+    }
+  }
+
   // --- HUD / 畫面 ---
   let toastTimer = null;
   function showToast(text, ms = 2400) {
@@ -272,6 +302,12 @@
     coinEl.textContent = coins;
     multEl.textContent = 'x' + mult;
     speedFill.style.width = Math.round(clamp((speed - BASE_SPEED) / (MAX_SPEED - BASE_SPEED), 0, 1) * 100) + '%';
+    // 道具狀態
+    puMagnetEl.classList.toggle('on', magnetT > 0);
+    if (magnetT > 0) puMagnetTEl.textContent = Math.ceil(magnetT);
+    puShieldEl.classList.toggle('on', shieldActive);
+    puDoubleEl.classList.toggle('on', doubleT > 0);
+    if (doubleT > 0) puDoubleTEl.textContent = Math.ceil(doubleT);
   }
 
   function updateCamera(dt) {
@@ -430,6 +466,10 @@
     // 倍數:每 400 公尺 +1(上限 x8)
     mult = Math.min(8, 1 + Math.floor(distRun / 400));
 
+    // 道具計時
+    if (magnetT > 0) magnetT = Math.max(0, magnetT - dt);
+    if (doubleT > 0) doubleT = Math.max(0, doubleT - dt);
+
     // 世界與物件移動
     World.update(dist);
     for (let i = obstacles.length - 1; i >= 0; i--) {
@@ -455,14 +495,51 @@
         coinItems.splice(i, 1);
         continue;
       }
+      // 磁鐵吸引:10 公尺內的金幣飛向玩家
+      if (magnetT > 0) {
+        const mdx = px - c.position.x, mdy = py - c.position.y, mdz = pz - c.position.z;
+        const md2 = mdx * mdx + mdy * mdy + mdz * mdz;
+        if (md2 < 100 && md2 > 0.0001) {
+          const pull = Math.min(1, dt * 9);
+          c.position.x += mdx * pull;
+          c.position.y += mdy * pull;
+          c.position.z += mdz * pull;
+        }
+      }
       const dx = c.position.x - px, dy = c.position.y - py, dz = c.position.z - pz;
       if (dx * dx + dy * dy + dz * dz < 1.44) {
-        coins++;
-        score += 25 * mult;
+        const gain = doubleT > 0 ? 2 : 1; // 金幣加倍道具
+        coins += gain;
+        score += 25 * mult * gain;
         Sfx.coin();
         scene.remove(c);
         coinItems.splice(i, 1);
       }
+    }
+
+    // 道具:漂浮+旋轉+拾取
+    for (let i = powerupItems.length - 1; i >= 0; i--) {
+      const p = powerupItems[i];
+      p.group.position.z += dist;
+      p.group.rotation.y += dt * 2.4;
+      p.group.position.y = p.baseY + Math.sin(animT * 2.5 + p.phase) * 0.22;
+      if (p.group.position.z > DESPAWN_Z) {
+        scene.remove(p.group);
+        powerupItems.splice(i, 1);
+        continue;
+      }
+      const dx = p.group.position.x - px, dy = p.group.position.y - py, dz = p.group.position.z - pz;
+      if (dx * dx + dy * dy + dz * dz < 2.6) {
+        applyPowerup(p.type);
+        scene.remove(p.group);
+        powerupItems.splice(i, 1);
+      }
+    }
+
+    // 護盾泡泡呼吸動畫
+    if (shieldActive) {
+      const s = 1 + Math.sin(animT * 5) * 0.06;
+      shieldBubble.scale.set(s, s, s);
     }
 
     // 生成新列
@@ -495,6 +572,16 @@
       ob.group.position.set(LANES[lane], 0, -45);
       obstacles.push(ob); scene.add(ob.group);
     },
+    spawnPowerup(type) {
+      const p = Powerups.make(type || 'magnet');
+      p.group.position.set(LANES[lane], p.baseY, -40);
+      scene.add(p.group);
+      powerupItems.push(p);
+    },
+    givePowerup(type) { applyPowerup(type); },
+    get magnetT() { return magnetT; },
+    get doubleT() { return doubleT; },
+    get shield() { return shieldActive; },
   };
 
   lastTime = performance.now();
