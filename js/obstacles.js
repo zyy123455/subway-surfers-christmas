@@ -792,6 +792,24 @@ const Obstacles = {
         break;
       }
     }
+    // 固定火車斜坡前不生成障礙物:移除斜坡區域(rampL)內的同跑道障礙
+    const fixedTrains = items.filter(o => o.pass === 'platformRamp');
+    for (const train of fixedTrains) {
+      const trainLane = LANES.indexOf(train.group.position.x);
+      const trainZ = train.group.position.z;
+      const rampFront = trainZ - train.rampL; // 斜坡前端
+      // 移除斜坡區域內的障礙物(不包括火車本身)
+      for (let i = items.length - 1; i >= 0; i--) {
+        const ob = items[i];
+        if (ob === train) continue;
+        const obLane = LANES.indexOf(ob.group.position.x);
+        const obZ = ob.group.position.z;
+        // 同跑道且在斜坡區域內(斜坡前端到火車前端)
+        if (obLane === trainLane && obZ >= rampFront && obZ <= trainZ) {
+          items.splice(i, 1);
+        }
+      }
+    }
     return items;
   },
 };
