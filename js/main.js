@@ -19,7 +19,7 @@
   const FAST_FALL_V = -34;
   const ROLL_TIME = 0.85;
   const HIT_H = 2.3, ROLL_H = 1.25;
-  const BASE_SPEED = 13, MAX_SPEED = 30, ACCEL = 0.10;
+  const BASE_SPEED = 15, MAX_SPEED = 30, ACCEL = 0.10;
   const SPAWN_Z = -270, DESPAWN_Z = 22;
 
   // --- 狀態 ---
