@@ -8,8 +8,10 @@
   const finalScoreEl = $('finalScore'), finalCoinEl = $('finalCoin'), finalDistEl = $('finalDist');
   const catchReasonEl = $('catchReason');
   const puMagnetEl = $('puMagnet'), puMagnetTEl = $('puMagnetT');
-  const puShieldEl = $('puShield');
+  const puSkateEl = $('puSkate'), puSkateNEl = $('puSkateN');
   const puDoubleEl = $('puDouble'), puDoubleTEl = $('puDoubleT');
+  const skateStatusEl = $('skateStatus'), boomFlashEl = $('boomFlash');
+  const shopOv = $('shopOverlay');
 
   // --- 常數 ---
   const GRAVITY = -55;
@@ -29,7 +31,16 @@
   let onRamp = false;
   let animT = 0, deathT = 0;
   // 道具狀態
-  let magnetT = 0, doubleT = 0, shieldActive = false;
+  let magnetT = 0, doubleT = 0;
+  // 滑板狀態:持有數(商店購買+拾取,localStorage 持久化)、啟動中、剩餘秒數、造型、板模型
+  let skateOwned = parseInt(localStorage.getItem('ssx_skates') || '1', 10) || 0;
+  let skateActive = false, skateT = 0, skateBoard = null;
+  let skateStyle = localStorage.getItem('ssx_board') || 'classic';
+  function saveSkates() { localStorage.setItem('ssx_skates', String(skateOwned)); }
+  let lastSpaceT = -9; // 連按空白鍵偵測
+  // 錢包(localStorage 持久化)
+  let wallet = parseInt(localStorage.getItem('ssx_wallet') || '0', 10) || 0;
+  let ownedBoards = JSON.parse(localStorage.getItem('ssx_boards') || '["classic"]');
   let obstacles = [], coinItems = [], powerupItems = [];
   let distSinceRow = 0, nextGap = 30;
   let lastTime = 0, shakeT = 0;
@@ -62,17 +73,43 @@
   World.build(scene);
   const player = makePlayer();
   scene.add(player.group);
-  // 護盾泡泡(跟隨玩家,護盾生效時顯示)
-  const shieldBubble = new THREE.Mesh(
-    new THREE.SphereGeometry(1.35, 16, 12),
-    new THREE.MeshPhongMaterial({
-      color: 0x6fd6ff, transparent: true, opacity: 0.22,
-      emissive: 0x2288cc, depthWrite: false,
-    })
-  );
-  shieldBubble.position.y = 1.0;
-  shieldBubble.visible = false;
-  player.group.add(shieldBubble);
+  // 滑板:踩上/收起(依商店造型換色)
+  function attachBoard() {
+    detachBoard();
+    skateBoard = Powerups.makeBoard(skateStyle);
+    skateBoard.position.set(0, 0.02, 0);
+    player.group.add(skateBoard);
+  }
+  function detachBoard() {
+    if (skateBoard) { player.group.remove(skateBoard); skateBoard = null; }
+  }
+
+  // 爆炸粒子(滑板擋撞時施放)
+  const boomParts = [];
+  function spawnBoom(x, y) {
+    const tex = makeCircleSprite('rgba(255,220,120,1)', 'rgba(255,120,30,0)');
+    for (let i = 0; i < 22; i++) {
+      const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: tex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      spr.position.set(x, y + 1, 0);
+      const a = Math.random() * Math.PI * 2;
+      spr.userData.v = new THREE.Vector3(Math.cos(a) * (3 + Math.random() * 5), 2 + Math.random() * 6, Math.sin(a) * 2);
+      spr.scale.setScalar(0.5 + Math.random() * 0.7);
+      scene.add(spr);
+      boomParts.push({ spr, life: 0.5 });
+    }
+  }
+  function updateBoom(dt) {
+    for (let i = boomParts.length - 1; i >= 0; i--) {
+      const b = boomParts[i];
+      b.life -= dt;
+      if (b.life <= 0) { scene.remove(b.spr); boomParts.splice(i, 1); continue; }
+      b.spr.position.addScaledVector(b.spr.userData.v, dt);
+      b.spr.userData.v.y -= 12 * dt;
+      b.spr.material.opacity = b.life / 0.5;
+    }
+  }
 
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
@@ -277,16 +314,23 @@
   }
   let rollPending = false;
 
-  // --- 撞擊(直接死亡;護盾可擋一次) ---
+  // --- 撞擊(直接死亡;滑板可免死一次) ---
   function crash(o, reason) {
     if (invuln > 0 || state !== 'playing') return;
-    if (shieldActive) {
-      shieldActive = false;
-      shieldBubble.visible = false;
-      invuln = 1.4; // 短無敵,避免連撞
-      shakeT = 0.35;
+    if (skateActive) {
+      // 滑板免死:0.5 秒爆炸畫面 → 隨機生成新地圖區段 → 繼續
+      skateActive = false;
+      skateT = 0;
+      detachBoard();
+      invuln = 1.6; // 短無敵,避免連撞
+      shakeT = 0.5;
       Sfx.crash();
-      showToast('🛡 護盾替你擋下了撞擊!');
+      spawnBoom(playerX, playerY);
+      boomFlashEl.classList.remove('boom');
+      void boomFlashEl.offsetWidth; // 重置 CSS 動畫
+      boomFlashEl.classList.add('boom');
+      newSegment();
+      showToast('💥 滑板替你擋下撞擊!新地圖區段已生成!');
       return;
     }
     deathReason = reason || '';
@@ -295,6 +339,25 @@
     state = 'dying';
     deathT = 0;
     Sfx.bgmStop();
+  }
+
+  // 滑板爆炸後:清掉前方障礙物,隨機生成新的地圖區段
+  function newSegment() {
+    for (let i = obstacles.length - 1; i >= 0; i--) {
+      if (obstacles[i].group.position.z < -12) {
+        scene.remove(obstacles[i].group);
+        obstacles.splice(i, 1);
+      }
+    }
+    // 隨機間距生成 2~3 列新障礙物
+    const n = 2 + randInt(0, 1);
+    let z = -35 - rand(0, 15);
+    for (let i = 0; i < n; i++) {
+      spawnRow(z);
+      z -= 35 + rand(0, 20);
+    }
+    distSinceRow = 0;
+    nextGap = 30;
   }
 
   // --- 擦撞(身體部分碰到障礙物=失誤 → 老公公追擊;追擊中又擦撞 → 遊戲結束) ---
@@ -359,10 +422,10 @@
     if (type === 'magnet') {
       magnetT = 10;
       showToast('🧲 磁鐵啟動!10 秒自動吸附附近金幣');
-    } else if (type === 'shield') {
-      shieldActive = true;
-      shieldBubble.visible = true;
-      showToast('🛡️ 護盾啟動!可抵擋一次撞擊');
+    } else if (type === 'skateboard') {
+      skateOwned = Math.min(9, skateOwned + 1);
+      saveSkates();
+      showToast('🛹 獲得滑板!連按空白鍵 x2 啟動(5 秒免死一次)');
     } else if (type === 'double') {
       doubleT = 10;
       showToast('✨ 金幣加倍!10 秒內金幣 x2');
@@ -387,11 +450,22 @@
     // 道具狀態
     puMagnetEl.classList.toggle('on', magnetT > 0);
     if (magnetT > 0) puMagnetTEl.textContent = Math.ceil(magnetT);
-    puShieldEl.classList.toggle('on', shieldActive);
+    puSkateEl.classList.toggle('on', skateActive);
+    puSkateNEl.textContent = skateOwned;
     puDoubleEl.classList.toggle('on', doubleT > 0);
     if (doubleT > 0) puDoubleTEl.textContent = Math.ceil(doubleT);
+    // 左下角滑板狀態
+    if (skateActive) {
+      skateStatusEl.textContent = `🛹 滑板啟動中!${skateT.toFixed(1)}s(免死一次)`;
+      skateStatusEl.classList.add('riding');
+    } else {
+      skateStatusEl.textContent = `🛹 滑板 x${skateOwned}(連按空白鍵 x2 啟動)`;
+      skateStatusEl.classList.remove('riding');
+    }
   }
 
+  // 攝影機高度跟隨玩家(跑上斜坡/箱頂時角色維持在畫面固定位置)
+  let camYSmooth = 6.4;
   function updateCamera(dt) {
     let sx = 0, sy = 0;
     if (shakeT > 0) {
@@ -399,9 +473,11 @@
       sx = rand(-0.25, 0.25) * shakeT * 2;
       sy = rand(-0.25, 0.25) * shakeT * 2;
     }
+    const targetY = 6.4 + Math.max(0, playerY) * 0.92;
+    camYSmooth = lerp(camYSmooth, targetY, Math.min(1, dt * 7));
     camera.position.x = playerX * 0.32 + sx;
-    camera.position.y = 6.4 + sy;
-    camera.lookAt(playerX * 0.5, 1.6, -8);
+    camera.position.y = camYSmooth + sy;
+    camera.lookAt(playerX * 0.5, 1.6 + Math.max(0, playerY) * 0.85, -8);
   }
 
   // --- 狀態控制 ---
@@ -413,6 +489,8 @@
     lane = 1; playerX = 0; playerY = 0; vy = 0; grounded = true;
     rolling = false; rollTimer = 0; invuln = 0;
     magnetT = 0; doubleT = 0; shieldActive = false; shieldBubble.visible = false;
+    skateActive = false; skateT = 0; detachBoard();
+    camYSmooth = 6.4;
     santaActive = false; curMul = 1; puTimer = 6;
     deathReason = '';
     if (santa) santa.group.visible = false;
@@ -430,6 +508,9 @@
   function gameOver() {
     state = 'over';
     Sfx.bgmStop();
+    // 本局金幣存入錢包(商店購買用)
+    wallet += coins;
+    localStorage.setItem('ssx_wallet', String(wallet));
     finalScoreEl.textContent = Math.floor(score);
     finalCoinEl.textContent = coins;
     finalDistEl.textContent = Math.floor(distRun) + ' 公尺';
@@ -466,6 +547,20 @@
     lane = clamp(lane + d, 0, 2);
   }
 
+  // 滑板啟動:先檢查是否持有滑板
+  function tryActivateSkateboard() {
+    if (state !== 'playing') return;
+    if (skateActive) { showToast('🛹 滑板已啟動中!'); return; }
+    if (skateOwned <= 0) { showToast('❌ 沒有滑板!到「商店」購買或路上撿 🛹 道具'); return; }
+    skateOwned--;
+    saveSkates();
+    skateActive = true;
+    skateT = 5;
+    attachBoard();
+    Sfx.powerup();
+    showToast('🛹 滑板啟動!5 秒內免死一次!');
+  }
+
   addEventListener('keydown', e => {
     const k = e.key;
     if ([' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) e.preventDefault();
@@ -478,7 +573,13 @@
     if (state !== 'playing') return;
     if (k === 'ArrowLeft' || k === 'a' || k === 'A') moveLane(-1);
     else if (k === 'ArrowRight' || k === 'd' || k === 'D') moveLane(1);
-    else if (k === 'ArrowUp' || k === 'w' || k === 'W' || k === ' ') doJump();
+    else if (k === ' ') {
+      // 連按空白鍵 x2 → 啟動滑板;單按 → 跳躍
+      const now = performance.now() / 1000;
+      if (now - lastSpaceT < 0.4) { tryActivateSkateboard(); lastSpaceT = -9; }
+      else { doJump(); lastSpaceT = now; }
+    }
+    else if (k === 'ArrowUp' || k === 'w' || k === 'W') doJump();
     else if (k === 'ArrowDown' || k === 's' || k === 'S') doRoll();
   });
 
@@ -507,6 +608,49 @@
     Sfx.setMuted(!Sfx.muted);
     $('muteBtn').textContent = Sfx.muted ? '🔇' : '🔊';
   });
+
+  // --- 商店(購買/裝備滑板造型) ---
+  function renderShop() {
+    $('walletCoin').textContent = wallet;
+    const list = $('shopList');
+    list.innerHTML = '';
+    for (const [id, st] of Object.entries(Powerups.BOARD_STYLES)) {
+      const owned = ownedBoards.includes(id);
+      const equipped = skateStyle === id;
+      const row = document.createElement('div');
+      row.className = 'shopItem';
+      row.innerHTML = `<span class="ico">${st.icon}</span>` +
+        `<span class="nm">${st.name} 滑板<small>5 秒免死 · 撞擊爆炸脫身 · 目前持有 x${skateOwned}</small></span>`;
+      const btn = document.createElement('button');
+      if (equipped) { btn.textContent = '已裝備'; btn.disabled = true; btn.classList.add('owned'); }
+      else if (owned) {
+        btn.textContent = '裝備';
+        btn.onclick = () => {
+          skateStyle = id;
+          localStorage.setItem('ssx_board', id);
+          Sfx.click(); renderShop();
+        };
+      } else {
+        btn.textContent = `購買 ${st.price} 🪙`;
+        btn.disabled = wallet < st.price;
+        btn.onclick = () => {
+          wallet -= st.price;
+          ownedBoards.push(id);
+          skateOwned++;
+          localStorage.setItem('ssx_wallet', String(wallet));
+          localStorage.setItem('ssx_boards', JSON.stringify(ownedBoards));
+          saveSkates();
+          Sfx.powerup();
+          renderShop();
+          showToast(`🛹 購買「${st.name}」滑板成功!持有 x${skateOwned}`);
+        };
+      }
+      row.appendChild(btn);
+      list.appendChild(row);
+    }
+  }
+  $('shopBtn').addEventListener('click', () => { Sfx.init(); Sfx.click(); renderShop(); shopOv.classList.add('show'); });
+  $('shopCloseBtn').addEventListener('click', () => { Sfx.click(); shopOv.classList.remove('show'); });
   addEventListener('blur', () => { if (state === 'playing') pauseGame(); });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && state === 'playing') pauseGame();
@@ -580,7 +724,10 @@
       const occupied = new Set(lastRowItems.map(o => o.laneIdx));
       const freeLanes = [0, 1, 2].filter(l => !occupied.has(l));
       if (freeLanes.length) {
-        const p = Powerups.make(pick(['magnet', 'shield', 'double']));
+        // 機率:滑板 50% / 磁鐵 25% / 金幣x2 25%
+        const r = Math.random();
+        const type = r < 0.5 ? 'skateboard' : (r < 0.75 ? 'magnet' : 'double');
+        const p = Powerups.make(type);
         p.group.position.set(LANES[pick(freeLanes)], p.baseY, SPAWN_Z);
         scene.add(p.group);
         powerupItems.push(p);
@@ -655,11 +802,20 @@
       }
     }
 
-    // 護盾泡泡呼吸動畫
-    if (shieldActive) {
-      const s = 1 + Math.sin(animT * 5) * 0.06;
-      shieldBubble.scale.set(s, s, s);
+    // 滑板:倒數 + 踩踏動畫 + 爆炸粒子
+    if (skateActive) {
+      skateT -= dt;
+      if (skateBoard) {
+        skateBoard.position.y = 0.02 + Math.sin(animT * 6) * 0.04;
+        skateBoard.rotation.z = Math.sin(animT * 3) * 0.05;
+      }
+      if (skateT <= 0) {
+        skateActive = false; skateT = 0;
+        detachBoard();
+        showToast('🛹 滑板時間結束');
+      }
     }
+    updateBoom(dt);
 
     // 生成新列
     distSinceRow += dist;
@@ -685,8 +841,9 @@
       elapsed = Math.max(elapsed, (speed - BASE_SPEED) / ACCEL); // 同步抬升 rampSpeed 上限
     },
     get playerY() { return playerY; },
+    get camY() { return camera.position.y; },
     spawnCrate() {
-      const ob = Obstacles.makeCrateRamp();
+      const ob = Obstacles.scaleUp(Obstacles.makeCrateRamp());
       ob.laneIdx = lane;
       ob.group.position.set(LANES[lane], 0, -45);
       obstacles.push(ob); scene.add(ob.group);
@@ -700,7 +857,12 @@
     givePowerup(type) { applyPowerup(type); },
     get magnetT() { return magnetT; },
     get doubleT() { return doubleT; },
-    get shield() { return shieldActive; },
+    get skateOwned() { return skateOwned; },
+    get skateActive() { return skateActive; },
+    get skateT() { return skateT; },
+    get wallet() { return wallet; },
+    setWallet(v) { wallet = v | 0; localStorage.setItem('ssx_wallet', String(wallet)); },
+    activateSkateboard() { tryActivateSkateboard(); },
     get santaActive() { return santaActive; },
     get santaZ() { return santaZ; },
     get curMul() { return curMul; },

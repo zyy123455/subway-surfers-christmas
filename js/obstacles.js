@@ -19,8 +19,21 @@ const LANES = [-4.2, 0, 4.2];
 const Obstacles = {
   candyTex: null,
 
+  // 障礙物統一放大倍率(讓玩家更清楚看見障礙物)
+  SCALE: 1.28,
+
   init() {
     this.candyTex = makeCandyTexture();
+  },
+
+  // 將障礙物整體放大:模型 scale + 所有碰撞/支撐尺寸同步放大
+  scaleUp(ob) {
+    const S = this.SCALE;
+    ob.group.scale.setScalar(S);
+    for (const k of ['halfLen', 'halfW', 'rampL', 'crateLen', 'rampH', 'roofY', 'clearY']) {
+      if (typeof ob[k] === 'number') ob[k] *= S;
+    }
+    return ob;
   },
 
   candyMat(repX = 1, repY = 1) {
@@ -497,6 +510,32 @@ const Obstacles = {
     snow.position.set(0, roofH + 0.06, -crateLen / 2);
     snow.receiveShadow = true;
     g.add(snow);
+    // 箱頂聖誕緞帶(交叉打包帶 + 大蝴蝶結,靠後緣不阻擋站立)
+    const bowMat = new THREE.MeshPhongMaterial({ color: 0xd7262c, shininess: 70 });
+    const wrap1 = new THREE.Mesh(new THREE.BoxGeometry(W + 0.14, 0.16, 0.22), bowMat);
+    wrap1.position.set(0, roofH + 0.06, -crateLen * 0.5);
+    g.add(wrap1);
+    const wrap2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, crateLen + 0.12), bowMat);
+    wrap2.position.set(0, roofH + 0.06, -crateLen / 2);
+    g.add(wrap2);
+    const bow = new THREE.Group();
+    for (const sx of [-1, 1]) {
+      const loop = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.1, 8, 14), bowMat);
+      loop.position.set(sx * 0.22, 0.1, 0);
+      loop.rotation.y = sx * 0.55;
+      loop.scale.set(1, 1.3, 1);
+      bow.add(loop);
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.55), bowMat);
+      tail.position.set(sx * 0.16, -0.02, 0.25);
+      tail.rotation.x = 0.45;
+      tail.rotation.y = sx * 0.25;
+      bow.add(tail);
+    }
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.13, 8, 8), bowMat);
+    knot.position.y = 0.08;
+    bow.add(knot);
+    bow.position.set(0, roofH + 0.14, -crateLen + 0.45);
+    g.add(bow);
     // 箱頂小禮物Decoration(靠邊,不阻擋站立)
     const giftColors = [0xd7262c, 0x2a7ad9, 0x2aa76a];
     for (let i = 0; i < 2; i++) {
@@ -673,7 +712,7 @@ const Obstacles = {
     const shuffle = () => { for (let i = 2; i > 0; i--) { const j = randInt(0, i); [laneIdx[i], laneIdx[j]] = [laneIdx[j], laneIdx[i]]; } };
 
     const add = (maker, lane, dz = 0) => {
-      const ob = maker();
+      const ob = this.scaleUp(maker());
       ob.group.position.set(LANES[lane], 0, z + dz);
       items.push(ob);
       return ob;
