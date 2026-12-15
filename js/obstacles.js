@@ -622,13 +622,16 @@ const Obstacles = {
   },
 
   // --- 生成器:隨機組合模式,保證至少一條通道 ---
+  // 難度遞增:不再用 speed<19 二分切換,改用連續的「難度因子 diff」(0=最慢、1=最快)
+  //   (1) 逐步解鎖更難的組合模式 (2) 讓加碼障礙更密集 (3) 換道間距隨速度放大。
   spawnRow(z, speed) {
     const items = [];
-    // 依速度解鎖模式;低速時避開高難度組合
-    const easy = ['single', 'single', 'hurdleRow', 'gateRow', 'mixed', 'giftRow', 'pylonRow', 'crateRamp', 'single', 'twoTrain'];
-    const hard = ['single', 'hurdleRow', 'gateRow', 'twoTrain', 'mixed', 'trainRamp', 'snowmanLamp', 'flatRow',
-      'crateRamp', 'barricadeRow', 'pileRow', 'ssMix', 'movingTrain', 'trainMix', 'movingTrain'];
-    const patterns = speed < 19 ? easy : hard;
+    // 難度因子:BASE_SPEED=13 → MAX_SPEED=30,對應 0 → 1
+    const diff = clamp((speed - 13) / (30 - 13), 0, 1);
+    // 加碼機率隨難度上升:低速約 20%、高速約 60%,讓每列更密集
+    const bonus = 0.2 + diff * 0.4;
+    // 換道間距隨速度放大,確保玩家換得及(約維持 0.4 秒/道)
+    const step = clamp(speed * 0.42, 5, 12);
 
     const laneIdx = [0, 1, 2];
     const shuffle = () => { for (let i = 2; i > 0; i--) { const j = randInt(0, i); [laneIdx[i], laneIdx[j]] = [laneIdx[j], laneIdx[i]]; } };
@@ -644,16 +647,48 @@ const Obstacles = {
     // 隨機小障礙池(直接回傳建好的障礙物)
     const smallOb = () => pick([() => this.makeHurdle(), () => this.makePylon(), () => this.makeGate(),
       () => this.makeGifts(), () => this.makeBarricade(), () => this.makeSign()])();
+    // 可跳/可滾的小障礙(不會擋死通道),用於窄道/走廊
+    const passOb = () => pick([() => this.makeHurdle(), () => this.makeGate(),
+      () => this.makePylon(), () => this.makeBarricade()])();
 
-    const pattern = pick(patterns);
+    // 模式池:每項帶最低解鎖速度 min 與權重 w;依當前 speed 過濾後加權抽取。
+    // 速度越快,可選模式越多、高難度組合相對更常出現,實現平滑的難度遞增。
+    const pool = [
+      { p: 'single', min: 0, w: 3.0 },
+      { p: 'hurdleRow', min: 0, w: 2.0 },
+      { p: 'gateRow', min: 0, w: 2.0 },
+      { p: 'giftRow', min: 0, w: 1.5 },
+      { p: 'pylonRow', min: 0, w: 1.5 },
+      { p: 'mixed', min: 0, w: 2.0 },
+      { p: 'twoTrain', min: 0, w: 1.5 },
+      { p: 'crateRamp', min: 0, w: 1.0 },
+      { p: 'barricadeRow', min: 16, w: 1.5 },
+      { p: 'pileRow', min: 17, w: 1.5 },
+      { p: 'zigzag', min: 17, w: 2.0 },    // 新:交錯換道
+      { p: 'slalom', min: 18, w: 2.0 },    // 新:蛇行
+      { p: 'snowmanLamp', min: 19, w: 1.5 },
+      { p: 'flatRow', min: 19, w: 1.0 },
+      { p: 'trainRamp', min: 20, w: 1.5 },
+      { p: 'movingTrain', min: 20, w: 2.0 },
+      { p: 'trainMix', min: 22, w: 1.5 },
+      { p: 'ssMix', min: 23, w: 2.0 },
+      { p: 'corridor', min: 24, w: 2.0 },  // 新:火車窄道
+      { p: 'gauntlet', min: 26, w: 2.0 },  // 新:極限關卡
+    ];
+    const avail = pool.filter(o => speed >= o.min);
+    let total = avail.reduce((s, o) => s + o.w, 0);
+    let roll = Math.random() * total;
+    let pattern = avail[avail.length - 1].p;
+    for (const o of avail) { roll -= o.w; if (roll <= 0) { pattern = o.p; break; } }
+
     shuffle();
 
     switch (pattern) {
       case 'single': {
         add(pick([() => this.makeHurdle(), () => this.makeSnowman(), () => this.makeTrafficLight(),
           () => this.makeGifts(), () => this.makePylon(), () => this.makeBarricade(), () => this.makeSign()]), laneIdx[0]);
-        // 隨機加碼:35% 另一跑道再放一個小障礙
-        if (Math.random() < 0.35) add(smallOb, laneIdx[1], rand(-3, 3));
+        // 隨機加碼:另一跑道再放一個小障礙(機率隨難度上升,高速更密集)
+        if (Math.random() < bonus) add(smallOb, laneIdx[1], rand(-3, 3));
         break;
       }
       case 'hurdleRow': { // 三條跑道皆跨欄→跳
@@ -719,15 +754,47 @@ const Obstacles = {
         break;
       }
       case 'snowmanLamp': {
+        // 雪人+紅綠燈擋二道,第三道僅放「可跳/可滾」障礙(passOb),確保必留可通過通道
         add(() => this.makeSnowman(), laneIdx[0]);
         add(() => this.makeTrafficLight(), laneIdx[1]);
-        if (Math.random() < 0.4) add(smallOb, laneIdx[2], rand(-3, 3));
+        if (Math.random() < 0.4) add(passOb, laneIdx[2], rand(-3, 3));
         break;
       }
       case 'ssMix': { // SS 綜合關卡:火車+滾+跳+閃避混合
         add(train, laneIdx[0]);
         add(() => this.makeGate(), laneIdx[1], rand(-2, 2));
         add(pick([() => this.makePile(), () => this.makeSign()]), laneIdx[2], rand(-4, 4));
+        break;
+      }
+      // ===== 新增組合模式 =====
+      case 'zigzag': { // 交錯換道:小障礙沿 z 分佈於三條不同跑道,玩家需連環換道穿越
+        // 每個 z 僅一道有障礙,必留通道;間距隨速度放大,確保換得及
+        const order = [laneIdx[0], laneIdx[1], laneIdx[2]];
+        for (let i = 0; i < 3; i++) add(smallOb, order[i], -i * step);
+        break;
+      }
+      case 'slalom': { // 蛇行:兩組「擋二留一」,空隙道相鄰,只需換一次道
+        const flip = Math.random() < 0.5;
+        const z1 = -step * 0.6, z2 = step * 0.6;
+        if (flip) {
+          add(smallOb, 1, z1); add(smallOb, 2, z1);  // 擋 1、2 → 留 0
+          add(smallOb, 0, z2); add(smallOb, 2, z2);  // 擋 0、2 → 留 1(與 0 相鄰)
+        } else {
+          add(smallOb, 0, z1); add(smallOb, 2, z1);  // 擋 0、2 → 留 1
+          add(smallOb, 0, z2); add(smallOb, 1, z2);  // 擋 0、1 → 留 2(與 1 相鄰)
+        }
+        break;
+      }
+      case 'corridor': { // 火車窄道:兩列火車夾出中間窄道,道口放可跳/可滾障礙,需精准通過
+        add(train, laneIdx[0]);
+        add(train, laneIdx[2]);
+        add(passOb, laneIdx[1], rand(-1, 1));
+        break;
+      }
+      case 'gauntlet': { // 極限關卡:火車+橫桿+木箱堆的高密度組合(僅高速解鎖),留橫桿道可滾通過
+        add(train, laneIdx[0]);
+        add(() => this.makeGate(), laneIdx[1], rand(-2, 2));
+        add(() => this.makePile(), laneIdx[2], rand(-3, 3));
         break;
       }
     }
