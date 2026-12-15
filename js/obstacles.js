@@ -707,7 +707,7 @@ const Obstacles = {
   // 難度遞增:不再用 speed<19 二分切換,改用連續的「難度因子 diff」(0=最慢、1=最快)
   //   (1) 逐步解鎖更難的組合模式 (2) 讓加碼障礙更密集 (3) 換道間距隨速度放大。
   // forcePattern:可強制指定模式(除錯/測試用),不傳則隨機
-  spawnRow(z, speed, forcePattern = null) {
+  spawnRow(z, speed, forcePattern = null, safeLanes = []) {
     const items = [];
     // 難度因子:BASE_SPEED=13 → MAX_SPEED=30,對應 0 → 1
     const diff = clamp((speed - 13) / (30 - 13), 0, 1);
@@ -721,6 +721,10 @@ const Obstacles = {
 
     const add = (maker, lane, dz = 0) => {
       const ob = this.scaleUp(maker());
+      // 安全跑道:3秒內不生成角椎/護欄(火車接力時讓玩家能順利跳上火車)
+      if (safeLanes.includes(lane) && (ob.type === 'PYLON' || ob.type === 'BARRICADE')) {
+        return null; // 跳過,不加入 items
+      }
       ob.group.position.set(LANES[lane], 0, z + dz);
       items.push(ob);
       return ob;

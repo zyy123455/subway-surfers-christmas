@@ -52,6 +52,7 @@
   let deathReason = ''; // 結算畫面顯示的死因(擦撞追擊中再失誤等)
   let lastRowItems = []; // 最近一列的障礙物(道具放置用)
   let relayPending = null; // 火車接力:待觸發的錨點火車 { anchor, side, spawned }
+  let laneSafeUntil = [0, 0, 0]; // 火車接力:各跑道安全時間(elapsed + 3秒內不生成角椎/護欄)
 
   // --- three.js 基礎 ---
   const scene = new THREE.Scene();
@@ -172,7 +173,12 @@
 
   // --- 生成列 ---
   function spawnRow(z = SPAWN_Z, forcePattern = null) {
-    const raw = Obstacles.spawnRow(z, speed, forcePattern);
+    // 計算安全跑道:3秒內不生成角椎/護欄
+    const safeLanes = [];
+    for (let i = 0; i < 3; i++) {
+      if (laneSafeUntil[i] > elapsed) safeLanes.push(i);
+    }
+    const raw = Obstacles.spawnRow(z, speed, forcePattern, safeLanes);
     const items = [];
     for (const ob of raw) {
       // 找 laneIdx:透過 group.position.x
@@ -211,6 +217,8 @@
       const cz = z0 + (i / 5 - 0.5) * ob.halfLen * 1.6;
       addCoin(LANES[side], roofY + 0.5, cz);
     }
+    // 安全時間:3秒內該跑道不生成角椎/護欄,讓玩家能順利跳上火車
+    laneSafeUntil[side] = elapsed + 3;
   }
 
   function clearField() {
