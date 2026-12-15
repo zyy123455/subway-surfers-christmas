@@ -51,6 +51,7 @@
   let santa = null, santaActive = false, santaT = 0, santaZ = 10, curMul = 1;
   let deathReason = ''; // 結算畫面顯示的死因(擦撞追擊中再失誤等)
   let lastRowItems = []; // 最近一列的障礙物(道具放置用)
+  let relayPending = null; // 火車接力:待觸發的錨點火車 { anchor, side, spawned }
 
   // --- three.js 基礎 ---
   const scene = new THREE.Scene();
@@ -142,6 +143,7 @@
     m.add(glow);
     scene.add(m);
     coinItems.push(m);
+    return m;
   }
 
   function spawnCoinsForRow(items, z) {
@@ -182,8 +184,33 @@
     spawnCoinsForRow(items, z);
     lastRowItems = items;
     distSinceRow = 0;
+    // 火車接力:只在找到新錨點且當前無待觸發接力時才更新
+    // (避免新列覆蓋尚未觸發的舊錨點,導致接力永遠不觸發)
+    for (const ob of items) {
+      if (ob.relayAnchor) {
+        if (!relayPending || relayPending.spawned) {
+          relayPending = { anchor: ob, side: ob.relaySide, spawned: false };
+        }
+        break;
+      }
+    }
     // 列距縮短:障礙排列更緊湊,不再有長段空白鐵軌
     nextGap = clamp(speed * 0.85, 18, 30) + rand(-2, 6);
+  }
+
+  // 火車接力:側邊移動火車動態開來(車頭在前、車尾在後,玩家從中心火車車尾橫跳接力)
+  function spawnRelayTrain(side) {
+    const ob = Obstacles.scaleUp(Obstacles.makeTrain(true));
+    ob.laneIdx = side;
+    // 生成位置:車頭在玩家前方 3m,確保玩家橫跳時立即獲得車頂支援
+    ob.group.position.set(LANES[side], 0, -ob.halfLen + 3);
+    obstacles.push(ob); scene.add(ob.group);
+    // 車頂金幣沿車身分佈,讓玩家接力後有錢收
+    const roofY = ob.roofY, z0 = ob.group.position.z;
+    for (let i = 0; i < 6; i++) {
+      const cz = z0 + (i / 5 - 0.5) * ob.halfLen * 1.6;
+      addCoin(LANES[side], roofY + 0.5, cz);
+    }
   }
 
   function clearField() {
@@ -773,6 +800,20 @@
       }
     }
 
+    // 火車接力:錨點火車車尾接近玩家(即將下車頂)時,側邊動態開來移動火車
+    if (relayPending && !relayPending.spawned) {
+      const a = relayPending.anchor;
+      if (obstacles.includes(a)) {
+        const rearEdge = a.group.position.z - a.halfLen; // 車尾(-z 端)位置
+        if (rearEdge > -6) { // 車尾距玩家 6m 內 → 觸發(預留橫跳時間)
+          spawnRelayTrain(relayPending.side);
+          relayPending.spawned = true;
+        }
+      } else {
+        relayPending = null; // 錨點已消失,放棄
+      }
+    }
+
     // 玩家物理
     updatePlayer(dt);
     updateSanta(dt);
@@ -925,6 +966,17 @@
       spawnRow(z, name);
       return true;
     },
+    // 測試用火車接力:清空場地、重置玩家至中心車道地面、生成單一接力模式
+    testRelay(z = -70) {
+      if (state !== 'playing') return false;
+      clearField();
+      lane = 1; playerX = LANES[1]; playerY = 0; vy = 0; grounded = true;
+      invuln = 9999;
+      relayPending = null;
+      spawnRow(z, 'trainRelay');
+      return true;
+    },
+    get relayPending() { return relayPending ? { side: relayPending.side, spawned: relayPending.spawned, anchorZ: Math.round(relayPending.anchor.group.position.z) } : null; },
   };
 
   lastTime = performance.now();

@@ -758,6 +758,7 @@ const Obstacles = {
       { p: 'corridor', min: 24, w: 2.0 },  // 新:火車窄道
       { p: 'gauntlet', min: 26, w: 2.0 },  // 新:極限關卡
       { p: 'trainHop', min: 0, w: 1.5 },   // 三線並排火車車頂衝浪
+      { p: 'trainRelay', min: 0, w: 1.5 }, // 火車接力安全跑道
     ];
     const avail = pool.filter(o => speed >= o.min);
     let total = avail.reduce((s, o) => s + o.w, 0);
@@ -827,6 +828,12 @@ const Obstacles = {
       }
       case 'trainHop': { // 三列固定火車並排(車頂衝浪):跑上車頂,橫跳三線之間
         for (let i = 0; i < 3; i++) add(() => this.makeTrain(false), i, rand(-2, 2));
+        break;
+      }
+      case 'trainRelay': { // 火車接力:中間固定火車(可站車頂)、左右空;玩家將下車頂時側邊隨機開來移動火車
+        const anchor = add(() => this.makeTrain(false), 1);
+        anchor.relayAnchor = true;              // main.js 偵測此旗標,動態生成側邊接力火車
+        anchor.relaySide = Math.random() < 0.5 ? 0 : 2; // 隨機左/右
         break;
       }
       case 'crateRamp': { // 斜坡箱車:跑上箱頂,其他道隨機小障礙
