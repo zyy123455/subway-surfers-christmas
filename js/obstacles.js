@@ -452,12 +452,15 @@ const Obstacles = {
       rail.rotation.x = Math.atan2(roofH, rampL);
       g.add(rail);
     }
+    // 箱體組:整體向後平移 0.5,使箱體前緣與斜坡高端(z=-0.5)齊平,
+    // 消除斜坡與平台交接處突出的箱體前緣
+    const top = new THREE.Group();
     // 箱體(可站的屋頂):大木箱+禮物堆外觀
     const crate = new THREE.Mesh(new THREE.BoxGeometry(W, roofH, crateLen),
       new THREE.MeshPhongMaterial({ color: 0xa8703f }));
     crate.position.set(0, roofH / 2, -crateLen / 2);
     crate.castShadow = true; crate.receiveShadow = true;
-    g.add(crate);
+    top.add(crate);
     // 木箱交叉框架
     const frameMat = new THREE.MeshPhongMaterial({ color: 0x7a4a28 });
     for (const sx of [-1, 1]) {
@@ -465,7 +468,7 @@ const Obstacles = {
         const brace = new THREE.Mesh(new THREE.BoxGeometry(0.12, roofH * 1.3, 0.1), frameMat);
         brace.position.set(sx * (W / 2 + 0.01), roofH / 2, -crateLen / 2);
         brace.rotation.x = rot * Math.atan2(crateLen, roofH);
-        g.add(brace);
+        top.add(brace);
       }
     }
     // 雪頂(可站表面)
@@ -473,15 +476,15 @@ const Obstacles = {
       new THREE.MeshLambertMaterial({ color: 0xffffff }));
     snow.position.set(0, roofH + 0.06, -crateLen / 2);
     snow.receiveShadow = true;
-    g.add(snow);
+    top.add(snow);
     // 箱頂聖誕緞帶(交叉打包帶 + 大蝴蝶結,靠後緣不阻擋站立)
     const bowMat = new THREE.MeshPhongMaterial({ color: 0xd7262c, shininess: 70 });
     const wrap1 = new THREE.Mesh(new THREE.BoxGeometry(W + 0.14, 0.16, 0.22), bowMat);
     wrap1.position.set(0, roofH + 0.06, -crateLen * 0.5);
-    g.add(wrap1);
+    top.add(wrap1);
     const wrap2 = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, crateLen + 0.12), bowMat);
     wrap2.position.set(0, roofH + 0.06, -crateLen / 2);
-    g.add(wrap2);
+    top.add(wrap2);
     const bow = new THREE.Group();
     for (const sx of [-1, 1]) {
       const loop = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.1, 8, 14), bowMat);
@@ -499,7 +502,7 @@ const Obstacles = {
     knot.position.y = 0.08;
     bow.add(knot);
     bow.position.set(0, roofH + 0.14, -crateLen + 0.45);
-    g.add(bow);
+    top.add(bow);
     // 箱頂小禮物Decoration(靠邊,不阻擋站立)
     const giftColors = [0xd7262c, 0x2a7ad9, 0x2aa76a];
     for (let i = 0; i < 2; i++) {
@@ -508,13 +511,15 @@ const Obstacles = {
         new THREE.MeshPhongMaterial({ color: pick(giftColors) }));
       gift.position.set((i === 0 ? -1 : 1) * (W / 2 - 0.35), roofH + 0.14 + s / 2, -crateLen / 2 + rand(-0.6, 0.6));
       gift.rotation.y = rand(0, Math.PI);
-      g.add(gift);
+      top.add(gift);
     }
     // 正面橫跨的拐杖糖
     const cane = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, W * 0.9, 8), this.candyMat(2, 1));
     cane.rotation.z = Math.PI / 2;
     cane.position.set(0, roofH * 0.55, -crateLen - 0.02);
-    g.add(cane);
+    top.add(cane);
+    top.position.z = -0.5;
+    g.add(top);
     return {
       group: g, type: 'CRATE', halfLen: totalL / 2, halfW: W / 2 + 0.1,
       pass: 'crate', rampL, crateLen, rampH: roofH, roofY: roofH + 0.13,
