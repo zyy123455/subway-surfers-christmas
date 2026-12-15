@@ -672,9 +672,9 @@ const Obstacles = {
   spawnRow(z, speed, forcePattern = null) {
     const items = [];
     // 依速度解鎖模式;低速時避開高難度組合
-    const easy = ['single', 'single', 'hurdleRow', 'gateRow', 'mixed', 'giftRow', 'pylonRow', 'crateRamp', 'single', 'twoTrain', 'trainHop'];
+    const easy = ['single', 'single', 'hurdleRow', 'gateRow', 'mixed', 'giftRow', 'pylonRow', 'crateRamp', 'single', 'twoTrain', 'trainHop', 'trainRelay'];
     const hard = ['single', 'hurdleRow', 'gateRow', 'twoTrain', 'mixed', 'trainRamp', 'snowmanLamp', 'flatRow',
-      'crateRamp', 'barricadeRow', 'pileRow', 'ssMix', 'movingTrain', 'trainMix', 'movingTrain', 'trainHop'];
+      'crateRamp', 'barricadeRow', 'pileRow', 'ssMix', 'movingTrain', 'trainMix', 'movingTrain', 'trainHop', 'trainRelay'];
     const patterns = speed < 19 ? easy : hard;
 
     const laneIdx = [0, 1, 2];
@@ -755,6 +755,12 @@ const Obstacles = {
       }
       case 'trainHop': { // 三列固定火車並排(車頂衝浪):跑上車頂,橫跳三線之間
         for (let i = 0; i < 3; i++) add(() => this.makeTrain(false), i, rand(-2, 2));
+        break;
+      }
+      case 'trainRelay': { // 火車接力:中間固定火車(可站車頂)、左右空;玩家將下車頂時側邊隨機開來移動火車
+        const anchor = add(() => this.makeTrain(false), 1);
+        anchor.relayAnchor = true;              // main.js 偵測此旗標,動態生成側邊接力火車
+        anchor.relaySide = Math.random() < 0.5 ? 0 : 2; // 隨機左/右
         break;
       }
       case 'crateRamp': { // 斜坡箱車:跑上箱頂,其他道隨機小障礙
