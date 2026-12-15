@@ -10,6 +10,14 @@
   const puMagnetEl = $('puMagnet'), puMagnetTEl = $('puMagnetT');
   const puShieldEl = $('puShield');
   const puDoubleEl = $('puDouble'), puDoubleTEl = $('puDoubleT');
+  const puJetpackEl = $('puJetpack'), puJetpackTEl = $('puJetpackT');
+  const bestScoreStartEl = $('bestScoreStart'), finalBestEl = $('finalBest'), newRecordEl = $('newRecord');
+
+  // --- 最佳紀錄(localStorage 持久化) ---
+  const BEST_KEY = 'snowRunBestScore';
+  let bestScore = 0;
+  try { bestScore = parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch (e) { bestScore = 0; }
+  bestScoreStartEl.textContent = bestScore;
 
   // --- 常數 ---
   const GRAVITY = -55;
@@ -19,23 +27,34 @@
   const HIT_H = 2.3, ROLL_H = 1.25;
   const BASE_SPEED = 13, MAX_SPEED = 30, ACCEL = 0.10;
   const SPAWN_Z = -270, DESPAWN_Z = 22;
+  const FLY_Y = 8.5; // 噴射背包巡航高度(飛得更高更明顯)
+  const FLY_DURATION = 8; // 飛行時長(秒)
+  const LAND_BUFFER = 1.2; // 落地緩衝無敵時間(秒)
 
   // --- 狀態 ---
   let state = 'menu';
+  let introT = 0, introCamFrom = null; // 開場轉身動畫(0.7 秒)
+  let introPhase = 0; // 開場動畫相位(獨立累加,避免 animT 過大造成相位跳躍)
+  const INTRO_TIME = 0.7;
   let speed = 0, rampSpeed = BASE_SPEED, elapsed = 0;
   let score = 0, coins = 0, mult = 1, distRun = 0;
   let lane = 1, playerX = 0, playerY = 0, vy = 0, grounded = true;
   let rolling = false, rollTimer = 0, invuln = 0;
+  let camLift = 0; // 攝影機隨飛行高度抬升(噴射背包飛行時玩家不會飛出畫面)
   let onRamp = false;
   let animT = 0, deathT = 0;
   // 道具狀態
   let magnetT = 0, doubleT = 0, shieldActive = false;
+  let jetpackT = 0; // 噴射背包飛行剩餘時間
+  let flyCoinT = 0; // 飛行中空中金幣流計時器
+  let lastJoyFaceT = -10; // 吃金幣開心表情的節流(避免每枚金幣都觸發)
   let obstacles = [], coinItems = [], powerupItems = [];
   let distSinceRow = 0, nextGap = 30;
   let lastTime = 0, shakeT = 0;
+  let paused = false; // 除錯用:凍結 rAF 模擬,僅由 step() 驅動
   let menuT = 0; // 選單動態預覽計時
   // 道具計時器:約每 20 秒出現一個
-  let puTimer = 12;
+  let puTimer = 4;
   // 老公公追擊狀態
   let santa = null, santaActive = false, santaT = 0, santaZ = 10, curMul = 1;
   let deathReason = ''; // 結算畫面顯示的死因(擦撞追擊中再失誤等)
@@ -74,6 +93,59 @@
   shieldBubble.visible = false;
   player.group.add(shieldBubble);
 
+  // 噴射背包(飛行時顯示在背上:中央機身＋鍍鉻雙燃料槽＋紅色束環＋金色噴嘴＋雙層噴焰)
+  const jetpackMesh = new THREE.Group();
+  {
+    const tankMat = new THREE.MeshPhongMaterial({ color: 0xd7262c, emissive: 0x551111, shininess: 90 });
+    const chromeMat = new THREE.MeshPhongMaterial({ color: 0xd9dee8, emissive: 0x2a2e38, shininess: 150 });
+    const goldMat = new THREE.MeshPhongMaterial({ color: 0xffc93c, emissive: 0x664d00, shininess: 110 });
+    const bodyMat = new THREE.MeshPhongMaterial({ color: 0x2b2f3a, emissive: 0x11141c, shininess: 60 });
+    // 中央機身
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.44, 0.16), bodyMat);
+    body.position.set(0, 0, -0.02);
+    jetpackMesh.add(body);
+    for (const s of [-1, 1]) {
+      // 鍍鉻燃料槽
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.12, 0.52, 14), chromeMat);
+      tank.position.set(s * 0.19, 0, 0);
+      // 紅色束環
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.128, 0.128, 0.09, 14), tankMat);
+      band.position.set(s * 0.19, 0.06, 0);
+      // 紅色頂蓋
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 8), tankMat);
+      cap.position.set(s * 0.19, 0.26, 0);
+      cap.scale.y = 0.75;
+      // 金色噴嘴
+      const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.095, 0.13, 10), goldMat);
+      nozzle.position.set(s * 0.19, -0.32, 0);
+      jetpackMesh.add(tank, band, cap, nozzle);
+    }
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.13, 0.1), goldMat);
+    strap.position.set(0, 0.05, -0.12);
+    jetpackMesh.add(strap);
+  }
+  // 雙層噴焰:外層橘色錐＋內層亮黃芯
+  const jetFlames = [];
+  for (const s of [-1, 1]) {
+    const outer = new THREE.Mesh(
+      new THREE.ConeGeometry(0.11, 0.55, 10),
+      new THREE.MeshBasicMaterial({ color: 0xff7a1a, transparent: true, opacity: 0.85 })
+    );
+    outer.rotation.x = Math.PI; // 焰口朝下
+    outer.position.set(s * 0.19, -0.62, 0);
+    const inner = new THREE.Mesh(
+      new THREE.ConeGeometry(0.055, 0.3, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.95 })
+    );
+    inner.rotation.x = Math.PI;
+    inner.position.set(s * 0.19, -0.5, 0);
+    jetpackMesh.add(outer, inner);
+    jetFlames.push(outer, inner);
+  }
+  jetpackMesh.position.set(0, 1.55, 0.45);
+  jetpackMesh.visible = false;
+  player.group.add(jetpackMesh);
+
   addEventListener('resize', () => {
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
@@ -97,6 +169,13 @@
     m.add(glow);
     scene.add(m);
     coinItems.push(m);
+  }
+
+  // jetpack 結束/取消時:標記高空殘留金幣淡出,避免玩家掉落時天空還有金幣
+  function fadeSkyCoins() {
+    for (const c of coinItems) {
+      if (c.position.y > 5) c.userData.fade = true;
+    }
   }
 
   function spawnCoinsForRow(items, z) {
@@ -162,6 +241,51 @@
       if (rollTimer <= 0) rolling = false;
     }
     if (invuln > 0) invuln -= dt;
+
+    // 噴射背包飛行:爬升至巡航高度,無重力、無碰撞,仍可變換車道
+    if (jetpackT > 0) {
+      playerY = lerp(playerY, FLY_Y, Math.min(1, dt * 2.2));
+      vy = 0;
+      grounded = false;
+      onRamp = false;
+      lastSupport = playerY;
+      player.group.position.set(playerX, playerY, 0);
+      player.group.rotation.z = tilt;
+      animT += dt * (0.6 + speed / MAX_SPEED);
+      player.animate(animT * 1.4, 'fly');
+      // 空中金幣流:隨機軌道(波浪、鋸齒、隨機高度),像 Subway Surfers 一樣邊飛邊吃
+      // 基準高度跟隨玩家目前高度 → 起飛時金幣沿爬升軌跡自然延伸,不會突兀地出現在天際
+      flyCoinT -= dt;
+      if (flyCoinT <= 0) {
+        flyCoinT = 0.15;
+        // 隨機軌道模式:波浪、鋸齒、隨機偏移
+        const pattern = Math.floor(Math.random() * 4);
+        let coinY, coinLane;
+        if (pattern === 0) {
+          // 波浪:正弦變化
+          coinY = playerY + 0.5 + Math.sin(animT * 3) * 1.2;
+          coinLane = LANES[lane];
+        } else if (pattern === 1) {
+          // 鋸齒:左右交替
+          coinY = playerY + 0.8 + Math.random() * 0.6;
+          coinLane = LANES[(lane + (Math.random() > 0.5 ? 1 : -1) + 3) % 3];
+        } else if (pattern === 2) {
+          // 隨機高度
+          coinY = playerY + Math.random() * 2.0 - 0.5;
+          coinLane = LANES[lane];
+        } else {
+          // 隨機車道 + 隨機高度
+          coinY = playerY + 0.5 + Math.random() * 1.5;
+          coinLane = LANES[Math.floor(Math.random() * 3)];
+        }
+        addCoin(coinLane, coinY, -190);
+      }
+      for (const f of jetFlames) { // 火焰閃爍
+        f.scale.y = 0.75 + Math.random() * 0.55;
+        f.material.opacity = 0.65 + Math.random() * 0.35;
+      }
+      return;
+    }
 
     // 支撐高度(平台/雪坡)
     let support = 0;
@@ -290,11 +414,67 @@
       return;
     }
     deathReason = reason || '';
+    player.setFace('scared', 1.5); // 撞擊:驚恐表情
     Sfx.crash();
     shakeT = 0.6;
-    state = 'dying';
-    deathT = 0;
+    // 觸發老公公抓捕動畫,而非直接死亡
+    startSantaCatch();
     Sfx.bgmStop();
+  }
+
+  // --- 老公公抓捕(撞擊後觸發:老公公從後方衝出抓住玩家) ---
+  let santaCatching = false, santaCatchT = 0;
+  function startSantaCatch() {
+    if (!santa) {
+      santa = makeSanta();
+      santa.group.visible = false;
+      scene.add(santa.group);
+    }
+    santaCatching = true;
+    santaCatchT = 0;
+    // 若玩家仍在空中(噴射背包飛行或掉落中),先回到地面,讓老公公能抓住他
+    if (playerY > 0 || jetpackT > 0) {
+      jetpackT = 0; flyCoinT = 0;
+      jetpackMesh.visible = false;
+      playerY = 0; vy = 0; grounded = true; onRamp = false;
+      player.group.position.set(playerX, 0, 0);
+      player.group.rotation.z = 0;
+      fadeSkyCoins(); // 空中被抓:高空金幣一併淡出
+    }
+    // 老公公從後方出現
+    santa.group.position.set(playerX, 0, 15);
+    santa.group.visible = true;
+    state = 'santaCatch'; // 新狀態:抓捕動畫
+    showToast('🎅 老公公抓住你了!');
+  }
+
+  function updateSantaCatch(dt) {
+    if (!santaCatching) return;
+    santaCatchT += dt;
+    // 0-1.2s:老公公從後方衝向玩家
+    if (santaCatchT < 1.2) {
+      const t = santaCatchT / 1.2;
+      santa.group.position.z = lerp(15, 0.5, t);
+      santa.group.position.x = lerp(santa.group.position.x, playerX, Math.min(1, dt * 6));
+      santa.animate(animT * 2.5); // 快速奔跑動畫
+    }
+    // 1.2-2.0s:抓住玩家,玩家掙扎
+    else if (santaCatchT < 2.0) {
+      const t = (santaCatchT - 1.2) / 0.8;
+      // 玩家被提起、掙扎
+      player.group.position.y = playerY + Math.sin(t * Math.PI * 4) * 0.3;
+      player.group.rotation.z = Math.sin(t * Math.PI * 6) * 0.2;
+      santa.animate(animT * 1.5);
+    }
+    // 2.0s 後:進入結算
+    else if (santaCatchT >= 2.0) {
+      santaCatching = false;
+      santa.group.visible = false;
+      player.group.rotation.z = 0;
+      player.group.position.y = playerY;
+      state = 'dying';
+      deathT = 0;
+    }
   }
 
   // --- 擦撞(身體部分碰到障礙物=失誤 → 老公公追擊;追擊中又擦撞 → 遊戲結束) ---
@@ -312,6 +492,7 @@
     // 玩家若企圖穿越(往更深處)就會變成正面碰撞死亡。
     // 同一障礙物靠 o.grazed 旗標防止重複觸發。
     shakeT = 0.3;
+    player.setFace('scared', 0.8); // 擦撞:驚恐表情
     Sfx.crash();
     startSantaChase();
     showToast('⚠️ 擦撞到障礙物!老公公追來了,別再失誤!');
@@ -356,6 +537,7 @@
   // --- 道具 ---
   function applyPowerup(type) {
     Sfx.powerup();
+    player.setFace('wow', 0.7); // 拾獲道具:驚呼表情
     if (type === 'magnet') {
       magnetT = 10;
       showToast('🧲 磁鐵啟動!10 秒自動吸附附近金幣');
@@ -366,6 +548,11 @@
     } else if (type === 'double') {
       doubleT = 10;
       showToast('✨ 金幣加倍!10 秒內金幣 x2');
+    } else if (type === 'jetpack') {
+      jetpackT = FLY_DURATION;
+      flyCoinT = 0.6; // 延遲 0.6 秒:等玩家爬升一段後再開始灑金幣,軌跡更自然
+      jetpackMesh.visible = true;
+      showToast(`🚀 噴射背包啟動!${FLY_DURATION} 秒飛行,空中金幣別錯過`);
     }
   }
 
@@ -390,6 +577,8 @@
     puShieldEl.classList.toggle('on', shieldActive);
     puDoubleEl.classList.toggle('on', doubleT > 0);
     if (doubleT > 0) puDoubleTEl.textContent = Math.ceil(doubleT);
+    puJetpackEl.classList.toggle('on', jetpackT > 0);
+    if (jetpackT > 0) puJetpackTEl.textContent = Math.ceil(jetpackT);
   }
 
   function updateCamera(dt) {
@@ -399,21 +588,26 @@
       sx = rand(-0.25, 0.25) * shakeT * 2;
       sy = rand(-0.25, 0.25) * shakeT * 2;
     }
+    // 飛行時攝影機平滑抬升,跟隨玩家高度(跳躍高度 < 2.5 不觸發,避免干擾)
+    const liftTarget = Math.max(0, playerY - 2.5);
+    camLift = lerp(camLift, liftTarget, Math.min(1, dt * 3));
     camera.position.x = playerX * 0.32 + sx;
-    camera.position.y = 6.4 + sy;
-    camera.lookAt(playerX * 0.5, 1.6, -8);
+    camera.position.y = 6.4 + camLift + sy;
+    camera.lookAt(playerX * 0.5, 1.6 + camLift * 0.9, -8);
   }
 
   // --- 狀態控制 ---
-  function startGame() {
+  function resetGame() {
     clearField();
-    state = 'playing';
     speed = BASE_SPEED; rampSpeed = BASE_SPEED; elapsed = 0;
     score = 0; coins = 0; mult = 1; distRun = 0;
     lane = 1; playerX = 0; playerY = 0; vy = 0; grounded = true;
     rolling = false; rollTimer = 0; invuln = 0;
+    camLift = 0;
     magnetT = 0; doubleT = 0; shieldActive = false; shieldBubble.visible = false;
-    santaActive = false; curMul = 1; puTimer = 12;
+    jetpackT = 0; flyCoinT = 0; jetpackMesh.visible = false;
+    santaActive = false; curMul = 1; puTimer = 4;
+    santaCatching = false; santaCatchT = 0;
     deathReason = '';
     if (santa) santa.group.visible = false;
     lastRowItems = [];
@@ -421,19 +615,40 @@
     // 開場即在前方預放幾排障礙物,讓玩家早點遇到(約 4 秒後遇到第一排)
     for (let z = -55; z >= SPAWN_Z + 15; z -= 40) spawnRow(z);
     distSinceRow = 0; nextGap = 26;
+  }
+
+  // 開始:進入 0.7 秒開場轉身動畫,結束後才正式開跑
+  function startGame() {
+    if (state === 'intro') return;
+    resetGame();
+    state = 'intro';
+    introT = 0;
+    introPhase = animT * 0.6; // 承接選單待機動畫相位,避免切換瞬間姿態跳動
+    introCamFrom = camera.position.clone(); // 記錄當前鏡頭位置作為轉身起點
     startOv.classList.remove('show');
     overOv.classList.remove('show');
     pauseOv.classList.remove('show');
-    Sfx.init(); Sfx.bgmStart();
+    $('helpPanel').classList.remove('show');
+    Sfx.init();
   }
 
   function gameOver() {
     state = 'over';
     Sfx.bgmStop();
-    finalScoreEl.textContent = Math.floor(score);
+    const final = Math.floor(score);
+    finalScoreEl.textContent = final;
     finalCoinEl.textContent = coins;
     finalDistEl.textContent = Math.floor(distRun) + ' 公尺';
     catchReasonEl.textContent = deathReason || '撞上了!🎄 再挑戰一次!';
+    // 最佳紀錄:刷新並保存
+    const isRecord = final > bestScore;
+    if (isRecord) {
+      bestScore = final;
+      try { localStorage.setItem(BEST_KEY, String(bestScore)); } catch (e) { /* 儲存失敗不影響遊戲 */ }
+    }
+    newRecordEl.classList.toggle('show', isRecord);
+    finalBestEl.textContent = bestScore;
+    bestScoreStartEl.textContent = bestScore;
     overOv.classList.add('show');
   }
 
@@ -497,7 +712,19 @@
   }, { passive: true });
 
   // 按鈕
-  $('startBtn').addEventListener('click', () => { Sfx.init(); Sfx.click(); startGame(); });
+  // 開始畫面底部按鈕:最佳紀錄(僅顯示)/操作說明(開合說明面板),不觸發開始
+  $('bestBtn').addEventListener('click', e => e.stopPropagation());
+  $('helpBtn').addEventListener('click', e => {
+    e.stopPropagation(); Sfx.init(); Sfx.click();
+    $('helpPanel').classList.toggle('show');
+  });
+  $('helpClose').addEventListener('click', e => { e.stopPropagation(); $('helpPanel').classList.remove('show'); });
+  $('helpPanel').addEventListener('click', e => e.stopPropagation());
+  // 開始畫面:點擊任意處即可開始(按鈕已處理時 state 會離開 menu,不會重複觸發)
+  startOv.addEventListener('click', () => {
+    if (state !== 'menu') return;
+    Sfx.init(); Sfx.click(); startGame();
+  });
   $('restartBtn').addEventListener('click', () => { Sfx.click(); startGame(); });
   $('resumeBtn').addEventListener('click', () => { Sfx.click(); resumeGame(); });
   $('pauseRestartBtn').addEventListener('click', () => { Sfx.click(); startGame(); });
@@ -517,21 +744,71 @@
     requestAnimationFrame(loop);
     const dt = Math.min(0.05, (now - lastTime) / 1000 || 0.016);
     lastTime = now;
+    if (paused) return; // 除錯:凍結模擬(lastTime 已更新,恢復時 dt 不會暴衝)
 
     if (state === 'menu') {
-      // 開始畫面:人物動態預覽(跑步＋偶爾跳躍),世界緩慢流動,鏡頭輕搖
+      // 開始畫面:主角正面(面向鏡頭,yaw=180°)待機,世界緩慢流動,鏡頭輕搖
       World.update(6 * dt);
       animT += dt * 1.2;
       menuT += dt;
-      const cyc = menuT % 4;
-      const st = (cyc > 2.6 && cyc < 3.4) ? 'jump' : 'run';
-      const jy = st === 'jump' ? Math.sin((cyc - 2.6) / 0.8 * Math.PI) * 1.5 : 0;
-      player.group.position.set(3.6, jy, 1.5);
-      player.animate(animT, st);
-      camera.position.x = Math.sin(menuT * 0.4) * 1.2;
-      camera.position.y = 5.2 + Math.sin(menuT * 0.3) * 0.3;
-      camera.lookAt(0, 0.9, -6);
+      player.group.position.set(0, 0, 1.5);
+      player.group.rotation.y = Math.PI; // 面向鏡頭
+      player.animate(animT * 0.6, 'idle');
+      camera.position.x = Math.sin(menuT * 0.4) * 0.7;
+      camera.position.y = 3.3 + Math.sin(menuT * 0.3) * 0.2;
+      camera.position.z = 7.6;
+      camera.lookAt(0, 1.1, -3);
       updateHUD();
+      renderer.render(scene, camera);
+      return;
+    }
+    if (state === 'intro') {
+      // 開場轉身:預備反向→跳躍轉身→鏡頭繞至背後,世界速度無縫接軌開跑
+      introT += dt;
+      const k = Math.min(1, introT / INTRO_TIME);
+      // 轉身曲線:前 25% 輕微反向預備(擬真起跑),其後 smootherstep 轉到 0
+      let yaw;
+      if (k < 0.25) {
+        yaw = Math.PI + 0.38 * Math.sin((k / 0.25) * Math.PI * 0.5);
+      } else {
+        const t = (k - 0.25) / 0.75;
+        const s = t * t * t * (t * (t * 6 - 15) + 10); // smootherstep
+        yaw = (Math.PI + 0.38) * (1 - s);
+      }
+      player.group.rotation.y = yaw;
+      // 跳躍弧線:轉身前微蹲、轉身時躍起、落地與跑步銜接
+      const crouch = k < 0.2 ? Math.sin((k / 0.2) * Math.PI) * 0.1 : 0;
+      const hop = Math.sin(clamp((k - 0.18) / 0.72, 0, 1) * Math.PI) * 0.5;
+      player.group.position.set(0, hop - crouch, lerp(1.5, 0, k));
+      // 跑步相位獨立累加(不乘 animT,避免相位跳躍),末端平滑銜接開跑速率
+      const e = k * k * (3 - 2 * k);
+      introPhase += dt * 1.4 * lerp(0.6, 0.6 + BASE_SPEED / MAX_SPEED, e);
+      player.animate(introPhase, k < 0.3 ? 'idle' : 'run');
+      // 世界由選單流速平滑加速到開跑速度,消除「凍結→突進」的突兀感
+      World.update(lerp(6, BASE_SPEED, e) * dt);
+      animT += dt;
+      // 鏡頭:smootherstep + 側向弧線,繞著角色平滑轉到背後
+      const ce = k * k * k * (k * (k * 6 - 15) + 10);
+      const side = introCamFrom.x >= 0 ? 1 : -1;
+      camera.position.x = lerp(introCamFrom.x, 0, ce) + Math.sin(ce * Math.PI) * 1.2 * side;
+      camera.position.y = lerp(introCamFrom.y, 6.4, ce);
+      camera.position.z = lerp(introCamFrom.z, 9.8, ce);
+      camera.lookAt(0, lerp(1.1, 1.6, ce), lerp(-3, -8, ce));
+      renderer.render(scene, camera);
+      if (k >= 1) {
+        player.group.rotation.y = 0;
+        player.group.position.y = 0;
+        animT = introPhase / 1.4; // 同步相位,開跑動畫無縫接續
+        state = 'playing';
+        lastTime = performance.now();
+        Sfx.bgmStart();
+      }
+      return;
+    }
+    if (state === 'santaCatch') {
+      // 老公公抓捕動畫
+      updateSantaCatch(dt);
+      updateCamera(dt);
       renderer.render(scene, camera);
       return;
     }
@@ -549,6 +826,12 @@
       return;
     }
 
+    stepPlaying(dt);
+    renderer.render(scene, camera);
+  }
+
+  // 遊戲進行中的核心模擬(不含渲染),供主迴圈與除錯鉤子 step() 共用
+  function stepPlaying(dt) {
     // 速度遞增(撞擊後從低速回復)
     elapsed += dt;
     rampSpeed = Math.min(MAX_SPEED, BASE_SPEED + elapsed * ACCEL);
@@ -572,16 +855,27 @@
     // 道具計時
     if (magnetT > 0) magnetT = Math.max(0, magnetT - dt);
     if (doubleT > 0) doubleT = Math.max(0, doubleT - dt);
+    if (jetpackT > 0) {
+      jetpackT = Math.max(0, jetpackT - dt);
+      if (jetpackT < 1e-6) { // 浮點殘差修正:確保恰好歸零、落地緩衝只觸發一次
+        jetpackT = 0;
+        jetpackMesh.visible = false;
+        invuln = Math.max(invuln, LAND_BUFFER); // 落地緩衝:短無敵,避免高速下墜瞬間撞死
+        fadeSkyCoins(); // 清除高空殘留金幣:掉落時天空保持乾淨
+        showToast('🪂 噴射背包燃料耗盡,準備降落!');
+      }
+    }
 
-    // 道具出現計時器:約每 20 秒一個,放在空跑道(沿金幣路線)
+    // 道具出現計時器:首約 4 秒、之後每 6~12 秒一個,放在空跑道
     puTimer -= dt;
     if (puTimer <= 0) {
-      puTimer = 20 + rand(-2, 3);
+      puTimer = 8 + rand(-2, 4);
       const occupied = new Set(lastRowItems.map(o => o.laneIdx));
       const freeLanes = [0, 1, 2].filter(l => !occupied.has(l));
       if (freeLanes.length) {
-        const p = Powerups.make(pick(['magnet', 'shield', 'double']));
-        p.group.position.set(LANES[pick(freeLanes)], p.baseY, SPAWN_Z);
+        const p = Powerups.make(pick(['magnet', 'shield', 'double', 'jetpack']));
+        // 生成點拉近到 -190(霧外緣),讓玩家更早看見並規劃路線
+        p.group.position.set(LANES[pick(freeLanes)], p.baseY, -190);
         scene.add(p.group);
         powerupItems.push(p);
       }
@@ -614,6 +908,17 @@
         coinItems.splice(i, 1);
         continue;
       }
+      // 淡出中的高空金幣:縮小消失,不可收集
+      if (c.userData.fade) {
+        const s = c.scale.x - dt * 3.5;
+        if (s <= 0.05) {
+          scene.remove(c);
+          coinItems.splice(i, 1);
+        } else {
+          c.scale.set(s, s, s);
+        }
+        continue;
+      }
       // 磁鐵吸引:10 公尺內的金幣飛向玩家
       if (magnetT > 0) {
         const mdx = px - c.position.x, mdy = py - c.position.y, mdz = pz - c.position.z;
@@ -631,6 +936,8 @@
         coins += gain;
         score += 25 * mult * gain;
         Sfx.coin();
+        // 吃金幣:節流觸發開心表情(每秒最多一次)
+        if (animT - lastJoyFaceT > 1.0) { lastJoyFaceT = animT; player.setFace('joy', 0.45); }
         scene.remove(c);
         coinItems.splice(i, 1);
       }
@@ -667,7 +974,6 @@
 
     updateCamera(dt);
     updateHUD();
-    renderer.render(scene, camera);
   }
 
   // 除錯鉤子(自動化測試用)
@@ -675,7 +981,9 @@
     get state() { return state; },
     get speed() { return speed; },
     get score() { return Math.floor(score); },
+    get bestScore() { return bestScore; },
     get playerX() { return playerX; },
+    get playerYaw() { return player.group.rotation.y; },
     get grounded() { return grounded; },
     get rolling() { return rolling; },
     forceCrash() { if (state === 'playing') crash(null); },
@@ -691,20 +999,68 @@
       ob.group.position.set(LANES[lane], 0, -45);
       obstacles.push(ob); scene.add(ob.group);
     },
-    spawnPowerup(type) {
+    spawnPowerup(type, z) {
       const p = Powerups.make(type || 'magnet');
-      p.group.position.set(LANES[lane], p.baseY, -40);
+      p.group.position.set(LANES[lane], p.baseY, z != null ? z : -40);
       scene.add(p.group);
       powerupItems.push(p);
     },
     givePowerup(type) { applyPowerup(type); },
+    // 除錯:直接重置並進入 playing(跳過 menu/intro,避免 rAF 間隙撞死)
+    forcePlaying() {
+      paused = false; // 確保解除凍結
+      resetGame();
+      state = 'playing';
+      lastTime = performance.now();
+      // 隱藏所有覆蓋層(結算/暫停/說明),讓除錯畫面的截圖乾淨
+      startOv.classList.remove('show');
+      overOv.classList.remove('show');
+      pauseOv.classList.remove('show');
+      $('helpPanel').classList.remove('show');
+    },
+    // 除錯:凍結/恢復 rAF 模擬(凍結後僅 step() 驅動,確保確定性)
+    setPaused(v) { paused = !!v; },
+    get paused() { return paused; },
+    // 手動快轉模擬(脫離 rAF 節流):回傳實際步進幀數
+    // 支援 playing / santaCatch / dying 三種狀態,讓除錯能確定性跑完整流程
+    step(seconds) {
+      const dt = 1 / 60;
+      const frames = Math.max(1, Math.round(seconds / dt));
+      let stepped = 0;
+      for (let i = 0; i < frames; i++) {
+        if (state === 'playing') { stepPlaying(dt); stepped++; }
+        else if (state === 'santaCatch') { updateSantaCatch(dt); updateCamera(dt); stepped++; }
+        else if (state === 'dying') {
+          deathT += dt;
+          player.group.rotation.x = Math.min(1.5, deathT * 3.5);
+          updateCamera(dt);
+          stepped++;
+          if (deathT > 1.1) { player.group.rotation.x = 0; gameOver(); }
+        }
+        else break; // menu/intro/over:停止步進
+      }
+      renderer.render(scene, camera);
+      return stepped;
+    },
     get magnetT() { return magnetT; },
     get doubleT() { return doubleT; },
     get shield() { return shieldActive; },
+    get jetpackT() { return jetpackT; },
+    get coins() { return coins; },
+    get coinCount() { return coinItems.length; },
+    get coinsInfo() { return coinItems.filter(c => c.position.y > 6).slice(0, 8).map(c => [c.position.x.toFixed(1), c.position.y.toFixed(1), c.position.z.toFixed(1)]); },
+    get highCoins() { return coinItems.filter(c => c.position.y > 5).length; }, // 高空金幣數(驗證淡出)
+    get faceMood() { return player.faceMood; }, // 目前情緒表情(驗證用)
+    // 除錯:玩家世界位置投影到 NDC(-1~1),判斷是否在畫面內
+    playerNDC() {
+      const v = new THREE.Vector3(playerX, playerY + 1, 0).project(camera);
+      return { x: +v.x.toFixed(3), y: +v.y.toFixed(3), z: +v.z.toFixed(3), inView: Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && v.z < 1 };
+    },
     get santaActive() { return santaActive; },
     get santaZ() { return santaZ; },
     get curMul() { return curMul; },
     get puTimer() { return puTimer; },
+    get powerups() { return powerupItems.map(p => ({ type: p.type, z: Math.round(p.group.position.z), x: Math.round(p.group.position.x) })); },
     get invuln() { return invuln; },
     moveLane(d) { moveLane(d); },
     get lane() { return lane; },

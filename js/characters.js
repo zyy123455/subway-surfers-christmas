@@ -103,24 +103,80 @@ function makePlayer() {
   const pom = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), whiteMat);
   pom.position.y = 0.44;
   head.add(pom);
-  // 眼睛(朝 -z 跑)
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x2a2a35 });
+  // 眼睛(朝 -z 跑):眼白＋瞳孔,可眨眼
+  const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x2a2a35 });
+  const eyes = [];
+  const pupils = [];
   for (const ex of [-0.12, 0.12]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.045, 6, 6), eyeMat);
-    eye.position.set(ex, 0.02, -0.3);
-    head.add(eye);
+    const eg = new THREE.Group();
+    eg.position.set(ex, 0.03, -0.29);
+    const white = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 10), eyeWhiteMat);
+    white.scale.set(1, 1.15, 0.55);
+    eg.add(white);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 8), pupilMat);
+    pupil.position.set(0, 0, -0.042);
+    eg.add(pupil);
+    head.add(eg);
+    eyes.push(eg);
+    pupils.push(pupil);
   }
+  // 眉毛(白眉老公公)
+  const browMat = new THREE.MeshBasicMaterial({ color: 0xf2ede2 });
+  const brows = [];
+  for (const ex of [-0.12, 0.12]) {
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.028, 0.03), browMat);
+    brow.position.set(ex, 0.13, -0.3);
+    head.add(brow);
+    brows.push(brow);
+  }
+  // 嘴巴(可張開)
+  const mouthMat = new THREE.MeshBasicMaterial({ color: 0x9c4444 });
+  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), mouthMat);
+  mouth.position.set(0, -0.13, -0.3);
+  mouth.scale.set(1.3, 0.45, 0.5);
+  head.add(mouth);
+  const faceParts = { eyes, pupils, brows, mouth };
   bodyGroup.add(head);
+
+  // 情緒系統:短時表情(喜/驚/怕),由 main.js 觸發
+  let faceMood = '', faceMoodT = 0, lastFaceT = 0;
 
   group.traverse(o => { if (o.isMesh) o.castShadow = true; });
 
   return {
     group, bodyGroup,
-    parts: { legL, legR, armL, armR, head, board, scarfTail, boardGlow },
+    parts: { legL, legR, armL, armR, head, board, scarfTail, boardGlow, face: faceParts },
+    // 觸發短時情緒表情:mood='joy'|'scared'|'wow',dur 秒
+    setFace(mood, dur) { faceMood = mood; faceMoodT = dur; },
+    // 目前生效中的情緒(除錯用)
+    get faceMood() { return faceMoodT > 0 ? faceMood : ''; },
     // t: 時間, state: 'run'|'jump'|'roll'|'fall'
     animate(t, state, rollProg = 0) {
       const p = this.parts;
       const bg = this.bodyGroup;
+      // --- 臉部表情:眨眼＋狀態＋情緒(喜/驚/怕)＋瞳孔游移 ---
+      const f = p.face;
+      const fd = Math.min(0.1, Math.max(0, t - lastFaceT)); lastFaceT = t;
+      if (faceMoodT > 0) faceMoodT -= fd;
+      const mood = faceMoodT > 0 ? faceMood : '';
+      let eyeOpen = (t % 3.1) < 0.12 ? 0.1 : 1;   // 每 ~3.1 秒眨眼 0.12 秒
+      let mouthOpen = 1, mouthWide = 1.3, browY = 0.13, browTilt = 0, pupilX = 0, pupilY = 0;
+      if (state === 'jump' || state === 'fall' || state === 'fly') { eyeOpen = 1.3; mouthOpen = 2.4; browY = 0.165; }
+      else if (state === 'roll') { eyeOpen = 0.12; mouthOpen = 1.5; browY = 0.115; }
+      else if (state === 'idle') { mouthOpen = 1.25; pupilX = Math.sin(t * 0.8) * 0.02; }
+      else if (state === 'run') { browTilt = 0.22; pupilY = 0.004; } // 跑步:堅定的眼神
+      // 情緒覆蓋(短時)
+      if (mood === 'joy') { eyeOpen = 0.55; mouthOpen = 1.7; mouthWide = 1.8; browY = 0.15; }        // 吃金幣:眯眼大笑
+      else if (mood === 'scared') { eyeOpen = 1.5; mouthOpen = 2.9; mouthWide = 0.9; browY = 0.18; pupilY = -0.012; } // 擦撞:驚恐
+      else if (mood === 'wow') { eyeOpen = 1.45; mouthOpen = 2.6; mouthWide = 1.1; browY = 0.17; }   // 拾獲道具:驚呼
+      // 瞳孔游移(奔跑/飛行時左右看)
+      if (state === 'run' || state === 'fly') pupilX = Math.sin(t * 1.7) * 0.014;
+      for (const eg of f.eyes) eg.scale.y = eyeOpen;
+      for (const pu of f.pupils) { pu.position.x = pupilX; pu.position.y = pupilY; }
+      f.mouth.scale.set(mouthWide, 0.45 * mouthOpen, 0.5);
+      f.brows[0].position.y = browY; f.brows[1].position.y = browY;
+      f.brows[0].rotation.z = browTilt; f.brows[1].rotation.z = -browTilt;
       if (state === 'roll') {
         bg.rotation.x = -rollProg * Math.PI * 2;
         bg.scale.y = 0.75;
@@ -128,8 +184,33 @@ function makePlayer() {
         p.armL.rotation.x = 1.2; p.armR.rotation.x = 1.2;
         return;
       }
+      if (state === 'idle') {
+        // 正面待機:輕微呼吸浮動、手自然擺動、四處張望
+        const b = Math.sin(t * 2.4);
+        bg.rotation.x = 0.02;
+        bg.scale.y = 1;
+        bg.position.y = Math.sin(t * 1.2) * 0.03 + 0.02;
+        p.legL.rotation.x = 0.04; p.legR.rotation.x = -0.04;
+        p.armL.rotation.x = 0.08 + b * 0.05;
+        p.armR.rotation.x = 0.08 - b * 0.05;
+        p.head.rotation.y = Math.sin(t * 0.7) * 0.3;
+        p.scarfTail.rotation.x = 0.3 + b * 0.12;
+        return;
+      }
       bg.rotation.x = 0;
       bg.scale.y = 1;
+      if (state === 'fly') {
+        // 噴射背包飛行:身體前傾、雙腿後拖、雙臂往後飛、圍巾飄揚
+        bg.rotation.x = 0.28;
+        bg.position.y = 0;
+        p.legL.rotation.x = 0.35 + Math.sin(t * 6) * 0.1;
+        p.legR.rotation.x = 0.15 - Math.sin(t * 6) * 0.1;
+        p.armL.rotation.x = -0.7;
+        p.armR.rotation.x = -0.7;
+        p.scarfTail.rotation.x = 1.2 + Math.sin(t * 9) * 0.25;
+        p.head.rotation.y = Math.sin(t * 2) * 0.05;
+        return;
+      }
       if (state === 'jump' || state === 'fall') {
         p.legL.rotation.x = 0.7; p.legR.rotation.x = -0.4;
         p.armL.rotation.x = -2.4; p.armR.rotation.x = -2.4;
