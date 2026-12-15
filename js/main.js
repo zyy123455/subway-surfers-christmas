@@ -657,7 +657,9 @@
       list.appendChild(row);
     }
   }
-  $('shopBtn').addEventListener('click', () => { Sfx.init(); Sfx.click(); renderShop(); shopOv.classList.add('show'); });
+  function openShop() { Sfx.init(); Sfx.click(); renderShop(); shopOv.classList.add('show'); }
+  $('shopBtn').addEventListener('click', openShop);
+  $('overShopBtn').addEventListener('click', openShop); // 結束畫面的商店按鈕
   $('shopCloseBtn').addEventListener('click', () => { Sfx.click(); shopOv.classList.remove('show'); });
   addEventListener('blur', () => { if (state === 'playing') pauseGame(); });
   document.addEventListener('visibilitychange', () => {

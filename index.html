@@ -90,6 +90,8 @@
     backdrop-filter: blur(4px);
   }
   .overlay.show { display: flex; }
+  /* 商店永遠蓋在最上層(可從開始/結束畫面開啟) */
+  #shopOverlay { z-index: 30; }
   /* 開始畫面:降低模糊與暗度,讓人物動態預覽清楚可見 */
   #startOverlay { background: radial-gradient(ellipse at center, rgba(50, 40, 100, 0.15), rgba(25, 18, 55, 0.45)); backdrop-filter: blur(0px); }
   .panel {
@@ -243,7 +245,10 @@
         <div class="stat"><div class="v" id="finalCoin">0</div><div class="k">金幣</div></div>
         <div class="stat"><div class="v" id="finalDist">0</div><div class="k">距離</div></div>
       </div>
-      <button class="bigBtn" id="restartBtn">再玩一次</button>
+      <div style="display:flex; gap:14px; justify-content:center;">
+        <button class="bigBtn" id="restartBtn">再玩一次</button>
+        <button class="bigBtn" id="overShopBtn" style="background:linear-gradient(135deg,#2aa76a,#1d7a4c);">🛒 商店</button>
+      </div>
     </div>
   </div>
 
