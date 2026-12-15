@@ -241,10 +241,25 @@ const Obstacles = {
         g.add(sm);
         smokes.push(sm);
       }
+      // 車頭斜坡(讓玩家能跑上火車)
+      const rampL = 7;
+      const wedge = new THREE.Mesh(makeWedgeGeometry(W, roofY, rampL),
+        new THREE.MeshLambertMaterial({ color: 0xf0ebfa }));
+      wedge.rotation.y = Math.PI; // 低緣 → +z(迎面端)
+      wedge.position.z = len / 2 + rampL / 2; // 斜坡附著在車頭前方
+      wedge.castShadow = true; wedge.receiveShadow = true;
+      g.add(wedge);
+      // 斜坡兩側拐杖糖護欄(沿坡面)
+      for (const sx of [-1, 1]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, rampL * 1.05), this.candyMat(3, 1));
+        rail.position.set(sx * (W / 2 - 0.08), roofY / 2 + 0.12, len / 2 + rampL / 2);
+        rail.rotation.x = Math.atan2(roofY, rampL);
+        g.add(rail);
+      }
       return {
         group: g, type: 'TRAIN', halfLen: len / 2, halfW: W / 2 + 0.15,
-        pass: 'platform', roofY,
-        moving: true, trainSpeed: rand(6, 10),
+        pass: 'platformRamp', roofY, rampL, rampH: roofY,
+        moving: true, trainSpeed: rand(10, 15),
         // 動態效果:警示燈閃爍 + 蒸汽飄散
         tick(dt, t) {
           const pulse = 0.5 + 0.5 * Math.sin(t * 9);
@@ -792,20 +807,23 @@ const Obstacles = {
         break;
       }
     }
-    // 固定火車斜坡前不生成障礙物:移除斜坡區域(rampL)內的同跑道障礙
-    const fixedTrains = items.filter(o => o.pass === 'platformRamp');
-    for (const train of fixedTrains) {
+    // 火車斜坡前不生成障礙物:移除斜坡區域內的同跑道障礙
+    // 包含固定火車和移動火車(都有 platformRamp)
+    const rampTrains = items.filter(o => o.pass === 'platformRamp');
+    for (const train of rampTrains) {
       const trainLane = LANES.indexOf(train.group.position.x);
       const trainZ = train.group.position.z;
-      const rampFront = trainZ - train.rampL; // 斜坡前端
+      // 斜坡在車頭前方(朝玩家方向):從車頭前緣(trainZ + halfLen)往前延伸 rampL
+      const rampStart = trainZ + train.halfLen; // 車頭前緣
+      const rampEnd = rampStart + train.rampL;  // 斜坡底端(朝玩家)
       // 移除斜坡區域內的障礙物(不包括火車本身)
       for (let i = items.length - 1; i >= 0; i--) {
         const ob = items[i];
         if (ob === train) continue;
         const obLane = LANES.indexOf(ob.group.position.x);
         const obZ = ob.group.position.z;
-        // 同跑道且在斜坡區域內(斜坡前端到火車前端)
-        if (obLane === trainLane && obZ >= rampFront && obZ <= trainZ) {
+        // 同跑道且在斜坡區域內
+        if (obLane === trainLane && obZ >= rampStart && obZ <= rampEnd) {
           items.splice(i, 1);
         }
       }
