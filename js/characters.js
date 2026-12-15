@@ -32,6 +32,7 @@ function makePlayer() {
   boardGlow.scale.set(2.2, 1.2, 1);
   boardGlow.position.y = -0.05;
   board.add(boardGlow);
+  board.visible = false; // 預設不顯示:角色預設用跑的,滑板道具啟動時才出現(造型板)
   bodyGroup.add(board);
 
   // --- 腿(hip 樞軸) ---
@@ -121,6 +122,7 @@ function makePlayer() {
     animate(t, state, rollProg = 0) {
       const p = this.parts;
       const bg = this.bodyGroup;
+      bg.position.y = 0; // 每幀重設,供滑板踩踏抬升安全疊加
       if (state === 'roll') {
         bg.rotation.x = -rollProg * Math.PI * 2;
         bg.scale.y = 0.75;

@@ -34,7 +34,7 @@
   let magnetT = 0, doubleT = 0;
   // 滑板狀態:持有數(商店購買+拾取,localStorage 持久化)、啟動中、剩餘秒數、造型、板模型
   let skateOwned = parseInt(localStorage.getItem('ssx_skates') || '1', 10) || 0;
-  let skateActive = false, skateT = 0, skateBoard = null;
+  let skateActive = false, skateT = 0, skateBoard = null, skateSpawnT = 0;
   let skateStyle = localStorage.getItem('ssx_board') || 'classic';
   function saveSkates() { localStorage.setItem('ssx_skates', String(skateOwned)); }
   let lastSpaceT = -9; // 連按空白鍵偵測
@@ -74,11 +74,15 @@
   const player = makePlayer();
   scene.add(player.group);
   // 滑板:踩上/收起(依商店造型換色)
+  const BOARD_LIFT = 0.24; // 角色站上滑板時的抬升量
   function attachBoard() {
     detachBoard();
     skateBoard = Powerups.makeBoard(skateStyle);
-    skateBoard.position.set(0, 0.02, 0);
+    skateBoard.position.set(0, 0, 0);
+    skateBoard.scale.setScalar(0.01); // 彈出動畫起始
     player.group.add(skateBoard);
+    skateSpawnT = 0;
+    if (player.parts && player.parts.board) player.parts.board.visible = false; // 隱藏內建橘板,避免重疊
   }
   function detachBoard() {
     if (skateBoard) { player.group.remove(skateBoard); skateBoard = null; }
@@ -309,6 +313,10 @@
     animT += dt * (0.6 + speed / MAX_SPEED);
     const st = rolling ? 'roll' : (!grounded ? (vy > 0 ? 'jump' : 'fall') : 'run');
     player.animate(animT * 1.4, st, rolling ? 1 - rollTimer / ROLL_TIME : 0);
+    // 滑板踩踏:角色站上滑板時抬升,腳踩在板面上
+    if (skateActive && skateBoard) {
+      player.bodyGroup.position.y = BOARD_LIFT;
+    }
     // 玩家不再無敵閃爍(保持可見)
     player.group.visible = true;
   }
@@ -802,10 +810,16 @@
       }
     }
 
-    // 滑板:倒數 + 踩踏動畫 + 爆炸粒子
+    // 滑板:倒數 + 彈出動畫 + 踩踏動畫 + 爆炸粒子
     if (skateActive) {
       skateT -= dt;
+      skateSpawnT += dt;
       if (skateBoard) {
+        // 彈出動畫:0.3 秒內從 0.01 放大到 1(easeOutBack 彈跳感)
+        const popT = Math.min(skateSpawnT / 0.3, 1);
+        const popEase = 1 - Math.pow(1 - popT, 3); // easeOutCubic
+        const overshoot = popT < 1 ? 1 + Math.sin(popT * Math.PI) * 0.15 : 1; // 輕微彈跳
+        skateBoard.scale.setScalar(popEase * overshoot);
         skateBoard.position.y = 0.02 + Math.sin(animT * 6) * 0.04;
         skateBoard.rotation.z = Math.sin(animT * 3) * 0.05;
       }
