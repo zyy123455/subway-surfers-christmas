@@ -132,76 +132,85 @@ const Obstacles = {
   // moving=true:迎面而來的動態火車(只閃避);moving=false:固定火車,前端附斜坡可跑上車頂
   makeTrain(moving = false) {
     const g = new THREE.Group();
-    const len = moving ? rand(14, 18) : rand(15, 20);
     const W = 3.3, H = 3.1;
-    // 車身(聖誕紅)
-    const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, len),
-      new THREE.MeshPhongMaterial({ color: 0xc2262c }));
-    body.position.y = H / 2 + 0.35;
-    body.castShadow = true;
-    g.add(body);
-    // 雪白車頂(可站)
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(W + 0.25, 0.35, len + 0.2),
-      new THREE.MeshLambertMaterial({ color: 0xffffff }));
-    roof.position.y = H + 0.5;
-    roof.receiveShadow = true;
-    g.add(roof);
-    // 車頭(白臉+糖果bars)
-    const face = new THREE.Mesh(new THREE.BoxGeometry(W - 0.4, H - 0.6, 0.3),
-      new THREE.MeshPhongMaterial({ color: 0xf5f0fb }));
-    face.position.set(0, H / 2 + 0.35, -len / 2 - 0.1);
-    g.add(face);
-    const bumper = new THREE.Mesh(new THREE.BoxGeometry(W - 0.2, 0.7, 0.25), this.candyMat(4, 1));
-    bumper.position.set(0, 0.7, -len / 2 - 0.15);
-    g.add(bumper);
-    // 頭燈
-    const headlight = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8),
-      new THREE.MeshBasicMaterial({ color: 0xffe9a0 }));
-    headlight.position.set(0, H - 0.3, -len / 2 - 0.2);
-    g.add(headlight);
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: makeCircleSprite('rgba(255,233,160,0.9)', 'rgba(255,200,100,0)'),
-      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
-    }));
-    glow.scale.set(2.5, 2.5, 1);
-    glow.position.copy(headlight.position);
-    g.add(glow);
-    // 側面發光車窗
-    const winMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
-    const winCount = Math.floor(len / 2.4);
-    for (let i = 0; i < winCount; i++) {
-      for (const sx of [-1, 1]) {
-        const win = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.9), winMat);
-        win.position.set(sx * (W / 2 + 0.02), H - 0.7, -len / 2 + 1.5 + i * 2.4);
-        win.rotation.y = sx * Math.PI / 2;
-        g.add(win);
-      }
-    }
-    // 側面花環+紅球裝飾
-    for (let i = 0; i < Math.floor(len / 5); i++) {
-      const z = -len / 2 + 2.5 + i * 5;
-      for (const sx of [-1, 1]) {
-        const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.1, 6, 12),
-          new THREE.MeshLambertMaterial({ color: 0x1e7a3c }));
-        wreath.position.set(sx * (W / 2 + 0.06), 1.4, z);
-        wreath.rotation.y = Math.PI / 2;
-        g.add(wreath);
-      }
-    }
-    // 車頂禮物(裝飾)
-    const giftColors = [0x2a7ad9, 0x7a3ad9, 0x2aa76a, 0xff8c1a];
-    for (let i = 0; i < Math.floor(len / 4); i++) {
-      const s = rand(0.5, 0.8);
-      const gift = new THREE.Mesh(new THREE.BoxGeometry(s, s, s),
-        new THREE.MeshPhongMaterial({ color: pick(giftColors) }));
-      gift.position.set(rand(-0.8, 0.8), H + 0.85, -len / 2 + 2 + i * 4);
-      gift.rotation.y = rand(0, Math.PI);
-      g.add(gift);
-    }
-
     const roofY = H + 0.68;
+    // 一節車廂外殼:車身+雪白車頂+側窗+花環+車頂禮物,中心位於 zc、車長 cl
+    const buildCar = (zc, cl) => {
+      const body = new THREE.Mesh(new THREE.BoxGeometry(W, H, cl),
+        new THREE.MeshPhongMaterial({ color: 0xc2262c }));
+      body.position.set(0, H / 2 + 0.35, zc);
+      body.castShadow = true;
+      g.add(body);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(W + 0.25, 0.35, cl + 0.2),
+        new THREE.MeshLambertMaterial({ color: 0xffffff }));
+      roof.position.set(0, H + 0.5, zc);
+      roof.receiveShadow = true;
+      g.add(roof);
+      // 側面發光車窗
+      const winMat = new THREE.MeshBasicMaterial({ color: 0xffd9a0 });
+      const winCount = Math.floor(cl / 2.4);
+      for (let i = 0; i < winCount; i++) {
+        for (const sx of [-1, 1]) {
+          const win = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.9), winMat);
+          win.position.set(sx * (W / 2 + 0.02), H - 0.7, zc - cl / 2 + 1.5 + i * 2.4);
+          win.rotation.y = sx * Math.PI / 2;
+          g.add(win);
+        }
+      }
+      // 側面花環+紅球裝飾
+      for (let i = 0; i < Math.floor(cl / 5); i++) {
+        const z = zc - cl / 2 + 2.5 + i * 5;
+        for (const sx of [-1, 1]) {
+          const wreath = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.1, 6, 12),
+            new THREE.MeshLambertMaterial({ color: 0x1e7a3c }));
+          wreath.position.set(sx * (W / 2 + 0.06), 1.4, z);
+          wreath.rotation.y = Math.PI / 2;
+          g.add(wreath);
+        }
+      }
+      // 車頂禮物(裝飾)
+      const giftColors = [0x2a7ad9, 0x7a3ad9, 0x2aa76a, 0xff8c1a];
+      for (let i = 0; i < Math.floor(cl / 4); i++) {
+        const s = rand(0.5, 0.8);
+        const gift = new THREE.Mesh(new THREE.BoxGeometry(s, s, s),
+          new THREE.MeshPhongMaterial({ color: pick(giftColors) }));
+        gift.position.set(rand(-0.8, 0.8), H + 0.85, zc - cl / 2 + 2 + i * 4);
+        gift.rotation.y = rand(0, Math.PI);
+        g.add(gift);
+      }
+    };
+    // 車廂連接器(深色小方塊,讓多節車廂看起來相連)
+    const addCoupler = (z) => {
+      const c = new THREE.Mesh(new THREE.BoxGeometry(W * 0.5, 0.5, 0.6),
+        new THREE.MeshLambertMaterial({ color: 0x3a3a45 }));
+      c.position.set(0, 0.7, z);
+      g.add(c);
+    };
 
+    // ===== 動態火車:單一車廂 =====
     if (moving) {
+      const len = rand(14, 18);
+      buildCar(0, len);
+      // 車頭(白臉+糖果bars)位於 -z 端
+      const face = new THREE.Mesh(new THREE.BoxGeometry(W - 0.4, H - 0.6, 0.3),
+        new THREE.MeshPhongMaterial({ color: 0xf5f0fb }));
+      face.position.set(0, H / 2 + 0.35, -len / 2 - 0.1);
+      g.add(face);
+      const bumper = new THREE.Mesh(new THREE.BoxGeometry(W - 0.2, 0.7, 0.25), this.candyMat(4, 1));
+      bumper.position.set(0, 0.7, -len / 2 - 0.15);
+      g.add(bumper);
+      const headlight = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0xffe9a0 }));
+      headlight.position.set(0, H - 0.3, -len / 2 - 0.2);
+      g.add(headlight);
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: makeCircleSprite('rgba(255,233,160,0.9)', 'rgba(255,200,100,0)'),
+        transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      glow.scale.set(2.5, 2.5, 1);
+      glow.position.copy(headlight.position);
+      g.add(glow);
+
       // ===== 動態火車:車頂警示燈(閃爍)+ 前輪Smoke sprite =====
       const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff5533 });
       const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 8), beaconMat);
@@ -252,8 +261,35 @@ const Obstacles = {
       };
     }
 
-    // ===== 固定火車:車頭前方(+z,玩家迎面端)加雪斜坡,可跑上車頂 =====
+    // ===== 固定火車:2–3 節車廂串聯,加長車頂平台讓玩家多待 =====
     const rampL = 7;
+    const GAP = 0.6; // 車廂間連接器間隙
+    const carCount = randInt(2, 3);
+    const carLens = [];
+    let totalLen = 0;
+    for (let i = 0; i < carCount; i++) {
+      const cl = rand(7, 10);
+      carLens.push(cl);
+      totalLen += cl + (i < carCount - 1 ? GAP : 0);
+    }
+    const len = totalLen;
+    // 沿 z 軸排列車廂:-z 端為車尾(車頭 face),+z 端為車頭方向(雪斜坡)
+    let zCursor = -len / 2;
+    for (let i = 0; i < carCount; i++) {
+      const cl = carLens[i];
+      buildCar(zCursor + cl / 2, cl);
+      zCursor += cl;
+      if (i < carCount - 1) { addCoupler(zCursor + GAP / 2); zCursor += GAP; }
+    }
+    // 車頭(白臉+糖果bars)位於 -z 端
+    const face = new THREE.Mesh(new THREE.BoxGeometry(W - 0.4, H - 0.6, 0.3),
+      new THREE.MeshPhongMaterial({ color: 0xf5f0fb }));
+    face.position.set(0, H / 2 + 0.35, -len / 2 - 0.1);
+    g.add(face);
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(W - 0.2, 0.7, 0.25), this.candyMat(4, 1));
+    bumper.position.set(0, 0.7, -len / 2 - 0.15);
+    g.add(bumper);
+    // 車頭前方(+z,玩家迎面端)加雪斜坡,可跑上車頂
     const wedge = new THREE.Mesh(makeWedgeGeometry(W, roofY, rampL),
       new THREE.MeshLambertMaterial({ color: 0xf0ebfa }));
     wedge.rotation.y = Math.PI; // 低緣 → +z(迎面端)
