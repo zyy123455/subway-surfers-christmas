@@ -79,52 +79,53 @@ const Powerups = {
     const deckMat = new THREE.MeshPhongMaterial({ color: st.deck, shininess: 80 });
     const accMat = new THREE.MeshPhongMaterial({ color: st.accent, shininess: 60 });
 
-    // 板面
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.12, 2.4), deckMat);
-    deck.position.y = 0.18;
+    // 板面(加大,讓玩家在腳下清楚看到)
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.13, 3.1), deckMat);
+    deck.position.y = 0.17;
     deck.castShadow = true;
     g.add(deck);
 
-    // 板頭/板尾(上翹半圓)
+    // 板頭/板尾(上翹半圓,加大)
     for (const sz of [-1, 1]) {
       const tip = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.5, 0.5, 0.12, 14, 1, false, 0, Math.PI), deckMat);
+        new THREE.CylinderGeometry(0.67, 0.67, 0.13, 16, 1, false, 0, Math.PI), deckMat);
       tip.rotation.x = Math.PI / 2;
       tip.rotation.z = sz > 0 ? 0 : Math.PI;
-      tip.position.set(0, 0.24, sz * 1.2);
+      tip.position.set(0, 0.23, sz * 1.55);
       g.add(tip);
     }
 
-    // 造型條紋(點綴色)
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.13, 0.5), accMat);
-    stripe.position.set(0, 0.18, 0);
+    // 造型條紋(點綴色,更寬更明顯)
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.37, 0.14, 0.62), accMat);
+    stripe.position.set(0, 0.17, 0);
     g.add(stripe);
 
     // 造型徽章(板面中央小球)
-    const badge = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), accMat);
-    badge.position.set(0, 0.3, -0.6);
+    const badge = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 12), accMat);
+    badge.position.set(0, 0.3, -0.75);
     g.add(badge);
 
-    // 輪子 x4
+    // 輪子 x4(加大,貼地)
     const wheelMat = new THREE.MeshPhongMaterial({ color: 0x2a2a35, shininess: 90 });
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
-        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.12, 12), wheelMat);
+        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.14, 14), wheelMat);
         w.rotation.z = Math.PI / 2;
-        w.position.set(sx * 0.42, 0.06, sz * 0.8);
+        w.position.set(sx * 0.52, 0.07, sz * 1.0);
         g.add(w);
       }
     }
 
-    // 造型光暈(拖尾感)
+    // 造型光暈(拖尾感,加大加亮)
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: makeCircleSprite(`rgba(${st.trail},0.85)`, `rgba(${st.trail},0)`),
-      transparent: true, opacity: 0.65,
+      map: makeCircleSprite(`rgba(${st.trail},0.9)`, `rgba(${st.trail},0)`),
+      transparent: true, opacity: 0.8,
       blending: THREE.AdditiveBlending, depthWrite: false,
     }));
-    glow.scale.set(2.6, 1.4, 1);
-    glow.position.y = 0.05;
+    glow.scale.set(3.4, 1.9, 1);
+    glow.position.y = 0.1;
     g.add(glow);
+    g.userData.glow = glow;
 
     g.traverse(o => { if (o.isMesh) o.castShadow = true; });
     return g;
