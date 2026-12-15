@@ -146,18 +146,17 @@
 
   function spawnCoinsForRow(items, z) {
     const occupied = new Set(items.map(o => o.laneIdx));
-    // 火車/平板车/斜坡箱车/固定火車(帶斜坡) → 車頂金幣
+    // 火車/平板车/斜坡箱车/固定火車(帶斜坡) → 車頂金幣(加密:6顆,鋪滿車頂)
     for (const o of items) {
       if (o.pass === 'platform' || o.pass === 'crate' || o.pass === 'platformRamp') {
-        for (let i = 0; i < 4; i++) {
-          addCoin(LANES[o.laneIdx], o.roofY + 1.0, z - o.halfLen + 2 + i * (o.halfLen * 2 - 4) / 3);
+        for (let i = 0; i < 6; i++) {
+          addCoin(LANES[o.laneIdx], o.roofY + 1.0, z - o.halfLen + 2 + i * (o.halfLen * 2 - 4) / 5);
         }
       }
     }
-    // 空 lanes → 直线金币
+    // 空 lanes → 每一條空跑道都放直線金幣(加密:不再只挑一條)
     const free = [0, 1, 2].filter(l => !occupied.has(l));
-    if (free.length) {
-      const l = pick(free);
+    for (const l of free) {
       for (let i = 0; i < 5; i++) addCoin(LANES[l], 1.0, z - 4 + i * 2);
     }
     // 跨欄/禮物列 → 拱形Jump金幣
@@ -170,8 +169,8 @@
   }
 
   // --- 生成列 ---
-  function spawnRow(z = SPAWN_Z) {
-    const raw = Obstacles.spawnRow(z, speed);
+  function spawnRow(z = SPAWN_Z, forcePattern = null) {
+    const raw = Obstacles.spawnRow(z, speed, forcePattern);
     const items = [];
     for (const ob of raw) {
       // 找 laneIdx:透過 group.position.x
@@ -919,6 +918,12 @@
       ob.laneIdx = lane;
       ob.group.position.set(LANES[lane], 0, -40);
       obstacles.push(ob); scene.add(ob.group);
+    },
+    // 強制生成指定模式(除錯/測試用):如 spawnPattern('trainHop')
+    spawnPattern(name, z = -60) {
+      if (state !== 'playing') return false;
+      spawnRow(z, name);
+      return true;
     },
   };
 

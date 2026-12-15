@@ -473,9 +473,11 @@ const Obstacles = {
     const g = new THREE.Group();
     // 高箱:roofY≈3.03 高於跳躍極限≈2.47,直接跳會撞箱側,必須走斜坡
     const rampL = 4, crateLen = 3, W = 2.7, roofH = 2.9;
+    const roofY = roofH + 0.13; // 雪頂表面高度(玩家站立面)
     const totalL = rampL + crateLen; // 7
-    // 斜坡:低緣朝 +z(玩家迎面方向),高緣接箱頂
-    const wedge = new THREE.Mesh(makeWedgeGeometry(W, roofH, rampL),
+    // 斜坡:低緣朝 +z(玩家迎面方向),高緣「無縫」接箱頂雪面
+    // 斜坡高度直接用 roofY,使坡道頂端與箱頂同高,消除交接處凸起
+    const wedge = new THREE.Mesh(makeWedgeGeometry(W, roofY, rampL),
       new THREE.MeshLambertMaterial({ color: 0xf0ebfa }));
     wedge.rotation.y = Math.PI; // 翻轉:低緣 → +z
     wedge.position.z = totalL / 2 - rampL / 2; // 斜坡佔前端
@@ -484,8 +486,8 @@ const Obstacles = {
     // 斜坡兩側拐杖糖護欄
     for (const sx of [-1, 1]) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, rampL * 1.05), this.candyMat(3, 1));
-      rail.position.set(sx * (W / 2 - 0.08), roofH / 2 + 0.12, totalL / 2 - rampL / 2);
-      rail.rotation.x = Math.atan2(roofH, rampL);
+      rail.position.set(sx * (W / 2 - 0.08), roofY / 2 + 0.12, totalL / 2 - rampL / 2);
+      rail.rotation.x = Math.atan2(roofY, rampL);
       g.add(rail);
     }
     // 箱體組:整體向後平移 0.5,使箱體前緣與斜坡高端(z=-0.5)齊平,
@@ -507,8 +509,8 @@ const Obstacles = {
         top.add(brace);
       }
     }
-    // 雪頂(可站表面)
-    const snow = new THREE.Mesh(new THREE.BoxGeometry(W + 0.12, 0.14, crateLen + 0.1),
+    // 雪頂(可站表面):長度與箱體同長,前緣與斜坡高端齊平,不向前突出
+    const snow = new THREE.Mesh(new THREE.BoxGeometry(W + 0.12, 0.14, crateLen),
       new THREE.MeshLambertMaterial({ color: 0xffffff }));
     snow.position.set(0, roofH + 0.06, -crateLen / 2);
     snow.receiveShadow = true;
@@ -558,7 +560,7 @@ const Obstacles = {
     g.add(top);
     return {
       group: g, type: 'CRATE', halfLen: totalL / 2, halfW: W / 2 + 0.1,
-      pass: 'crate', rampL, crateLen, rampH: roofH, roofY: roofH + 0.13,
+      pass: 'crate', rampL, crateLen, rampH: roofY, roofY: roofY,
     };
   },
 
@@ -704,7 +706,8 @@ const Obstacles = {
   // --- 生成器:隨機組合模式,保證至少一條通道 ---
   // 難度遞增:不再用 speed<19 二分切換,改用連續的「難度因子 diff」(0=最慢、1=最快)
   //   (1) 逐步解鎖更難的組合模式 (2) 讓加碼障礙更密集 (3) 換道間距隨速度放大。
-  spawnRow(z, speed) {
+  // forcePattern:可強制指定模式(除錯/測試用),不傳則隨機
+  spawnRow(z, speed, forcePattern = null) {
     const items = [];
     // 難度因子:BASE_SPEED=13 → MAX_SPEED=30,對應 0 → 1
     const diff = clamp((speed - 13) / (30 - 13), 0, 1);
@@ -754,13 +757,14 @@ const Obstacles = {
       { p: 'ssMix', min: 23, w: 2.0 },
       { p: 'corridor', min: 24, w: 2.0 },  // 新:火車窄道
       { p: 'gauntlet', min: 26, w: 2.0 },  // 新:極限關卡
+      { p: 'trainHop', min: 0, w: 1.5 },   // 三線並排火車車頂衝浪
     ];
     const avail = pool.filter(o => speed >= o.min);
     let total = avail.reduce((s, o) => s + o.w, 0);
     let roll = Math.random() * total;
     let pattern = avail[avail.length - 1].p;
     for (const o of avail) { roll -= o.w; if (roll <= 0) { pattern = o.p; break; } }
-
+    if (forcePattern) pattern = forcePattern;
     shuffle();
 
     switch (pattern) {
@@ -819,6 +823,10 @@ const Obstacles = {
       case 'trainRamp': { // 雪坡+固定火車,飛上火車吃幣
         const tr = add(() => this.makeTrain(false), laneIdx[0]);
         add(() => this.makeRamp(), laneIdx[0], -(tr.halfLen + 7));
+        break;
+      }
+      case 'trainHop': { // 三列固定火車並排(車頂衝浪):跑上車頂,橫跳三線之間
+        for (let i = 0; i < 3; i++) add(() => this.makeTrain(false), i, rand(-2, 2));
         break;
       }
       case 'crateRamp': { // 斜坡箱車:跑上箱頂,其他道隨機小障礙
