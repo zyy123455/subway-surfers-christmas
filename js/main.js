@@ -75,6 +75,7 @@
   scene.add(player.group);
   // 滑板:踩上/收起(依商店造型換色)
   const BOARD_LIFT = 0.24; // 角色站上滑板時的抬升量
+  let boardLift = BOARD_LIFT; // 目前造型的抬升量(坐騎較高)
   function attachBoard() {
     detachBoard();
     skateBoard = Powerups.makeBoard(skateStyle);
@@ -82,6 +83,9 @@
     skateBoard.scale.setScalar(0.01); // 彈出動畫起始
     player.group.add(skateBoard);
     skateSpawnT = 0;
+    // 坐騎/滑板各自的抬升量(坐騎 userData.lift 較高,讓角色騎在背上)
+    boardLift = (skateBoard.userData && skateBoard.userData.lift != null)
+      ? skateBoard.userData.lift : BOARD_LIFT;
     if (player.parts && player.parts.board) player.parts.board.visible = false; // 隱藏內建橘板,避免重疊
   }
   function detachBoard() {
@@ -313,9 +317,9 @@
     animT += dt * (0.6 + speed / MAX_SPEED);
     const st = rolling ? 'roll' : (!grounded ? (vy > 0 ? 'jump' : 'fall') : 'run');
     player.animate(animT * 1.4, st, rolling ? 1 - rollTimer / ROLL_TIME : 0);
-    // 滑板踩踏:角色站上滑板時抬升,腳踩在板面上
+    // 滑板踩踏:角色站上滑板/坐騎時抬升,腳踩在板面(或騎在坐騎背上)
     if (skateActive && skateBoard) {
-      player.bodyGroup.position.y = BOARD_LIFT;
+      player.bodyGroup.position.y = boardLift;
     }
     // 玩家不再無敵閃爍(保持可見)
     player.group.visible = true;
@@ -750,6 +754,20 @@
       const o = obstacles[i];
       o.group.position.z += dist + (o.trainSpeed || 0) * dt; // 動態火車迎面更快
       if (o.tick) o.tick(dt, animT); // 警示燈閃爍/蒸汽動畫
+      // 障礙物接近攝影機時淡出,避免遮擋視野(玩家 z=0,攝影機 z≈9.8)
+      const oz = o.group.position.z;
+      if (oz > 1.5) {
+        const fade = clamp(1 - (oz - 1.5) / 7, 0, 1); // z=1.5→不透明, z=8.5→全透明
+        o.group.traverse(child => {
+          if (child.isMesh && child.material) {
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            for (const m of mats) {
+              m.transparent = true;
+              m.opacity = fade;
+            }
+          }
+        });
+      }
       if (o.group.position.z - o.halfLen > DESPAWN_Z) {
         scene.remove(o.group);
         obstacles.splice(i, 1);
@@ -821,9 +839,14 @@
         const popT = Math.min(skateSpawnT / 0.3, 1);
         const popEase = 1 - Math.pow(1 - popT, 3); // easeOutCubic
         const overshoot = popT < 1 ? 1 + Math.sin(popT * Math.PI) * 0.15 : 1; // 輕微彈跳
-        skateBoard.scale.setScalar(popEase * overshoot);
-        skateBoard.position.y = 0.02 + Math.sin(animT * 6) * 0.04;
-        skateBoard.rotation.z = Math.sin(animT * 3) * 0.05;
+        const bs = (skateBoard.userData && skateBoard.userData.baseScale) || 1; // 坐騎本體縮放
+        skateBoard.scale.setScalar(bs * popEase * overshoot);
+        if (skateBoard.userData && skateBoard.userData.tick) {
+          skateBoard.userData.tick(animT); // 坐騎:奔馳/蹦跳/飄浮動畫
+        } else {
+          skateBoard.position.y = 0.02 + Math.sin(animT * 6) * 0.04;
+          skateBoard.rotation.z = Math.sin(animT * 3) * 0.05;
+        }
       }
       if (skateT <= 0) {
         skateActive = false; skateT = 0;
@@ -879,6 +902,8 @@
     get wallet() { return wallet; },
     setWallet(v) { wallet = v | 0; localStorage.setItem('ssx_wallet', String(wallet)); },
     activateSkateboard() { tryActivateSkateboard(); },
+    setBoard(id) { skateStyle = id; localStorage.setItem('ssx_board', id); },
+    get boardStyle() { return skateStyle; },
     get santaActive() { return santaActive; },
     get santaZ() { return santaZ; },
     get curMul() { return curMul; },
