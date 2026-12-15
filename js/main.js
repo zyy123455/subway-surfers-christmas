@@ -221,6 +221,29 @@
     laneSafeUntil[side] = elapsed + 3;
   }
 
+  // 斜坡淨空:每幀移除斜坡區域內的障礙物(固定/移動火車都適用)
+  // 移動火車比世界捲動快,斜坡會掃過後來生成的障礙,必須持續清除
+  function clearRampZones() {
+    const toRemove = new Set();
+    for (const o of obstacles) {
+      if (o.pass !== 'platformRamp') continue;
+      const trainLane = o.laneIdx;
+      const zF = o.group.position.z + o.halfLen; // 車頭前緣(斜坡高端)
+      const rampStart = zF, rampEnd = zF + o.rampL;
+      for (const ob of obstacles) {
+        if (ob === o || ob.pass === 'platformRamp') continue; // 只清非火車障礙
+        if (ob.laneIdx !== trainLane) continue;
+        const obZ = ob.group.position.z;
+        if (obZ >= rampStart && obZ <= rampEnd) toRemove.add(ob);
+      }
+    }
+    for (const ob of toRemove) {
+      scene.remove(ob.group);
+      const idx = obstacles.indexOf(ob);
+      if (idx >= 0) obstacles.splice(idx, 1);
+    }
+  }
+
   function clearField() {
     for (const o of obstacles) scene.remove(o.group);
     for (const c of coinItems) scene.remove(c);
@@ -822,6 +845,9 @@
       }
     }
 
+    // 斜坡淨空:確保所有火車斜坡區域內沒有障礙物(玩家可跑上斜坡)
+    clearRampZones();
+
     // 玩家物理
     updatePlayer(dt);
     updateSanta(dt);
@@ -959,7 +985,7 @@
     get invuln() { return invuln; },
     moveLane(d) { moveLane(d); },
     get lane() { return lane; },
-    get obstacles() { return obstacles.map(o => ({ type: o.type, pass: o.pass, z: o.group.position.z, moving: !!o.moving })); },
+    get obstacles() { return obstacles.map(o => ({ type: o.type, pass: o.pass, z: o.group.position.z, moving: !!o.moving, laneIdx: o.laneIdx, halfLen: o.halfLen, rampL: o.rampL || 0 })); },
     triggerChase() { if (state === 'playing') startSantaChase(); },
     forceGraze() { if (state === 'playing') graze({ grazed: false }); },
     spawnTrain(moving) {
