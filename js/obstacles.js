@@ -244,7 +244,7 @@ const Obstacles = {
       return {
         group: g, type: 'TRAIN', halfLen: len / 2, halfW: W / 2 + 0.15,
         pass: 'platform', roofY,
-        moving: true, trainSpeed: rand(4.5, 8),
+        moving: true, trainSpeed: rand(6, 10),
         // 動態效果:警示燈閃爍 + 蒸汽飄散
         tick(dt, t) {
           const pulse = 0.5 + 0.5 * Math.sin(t * 9);
