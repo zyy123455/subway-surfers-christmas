@@ -669,7 +669,7 @@ const Obstacles = {
 
   // --- 生成器:隨機組合模式,保證至少一條通道 ---
   // forcePattern:可強制指定模式(除錯/測試用),不傳則隨機
-  spawnRow(z, speed, forcePattern = null) {
+  spawnRow(z, speed, forcePattern = null, safeLanes = []) {
     const items = [];
     // 依速度解鎖模式;低速時避開高難度組合
     const easy = ['single', 'single', 'hurdleRow', 'gateRow', 'mixed', 'giftRow', 'pylonRow', 'crateRamp', 'single', 'twoTrain', 'trainHop', 'trainRelay'];
@@ -682,6 +682,10 @@ const Obstacles = {
 
     const add = (maker, lane, dz = 0) => {
       const ob = this.scaleUp(maker());
+      // 安全跑道:3秒內不生成角椎/護欄(火車接力時讓玩家能順利跳上火車)
+      if (safeLanes.includes(lane) && (ob.type === 'PYLON' || ob.type === 'BARRICADE')) {
+        return null; // 跳過,不加入 items
+      }
       ob.group.position.set(LANES[lane], 0, z + dz);
       items.push(ob);
       return ob;
