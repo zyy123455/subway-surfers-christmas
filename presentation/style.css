@@ -94,3 +94,17 @@ tr.hl td { background: rgba(255,201,60,.12); }
 .bar { position: fixed; top: 0; left: 0; height: 4px; background: linear-gradient(90deg,var(--red),var(--gold));
   z-index: 6; transition: width .3s ease; }
 .hint { position: fixed; right: 1.4vw; bottom: 1.6vh; z-index: 5; color: var(--dim); font-size: 12px; opacity: .75; }
+
+/* ===== 列印 / PDF 模式 ===== */
+@page { size: A4 landscape; margin: 0; }
+@media print {
+  html, body { height: auto; overflow: visible; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .snow, .nav, .hint, .bar { display: none !important; }
+  .deck { height: auto; }
+  .slide {
+    position: static; display: flex !important; animation: none;
+    height: 100vh; page-break-after: always; break-after: page;
+    padding: 4vh 5vw;
+  }
+  .slide:last-child { page-break-after: auto; break-after: auto; }
+}
