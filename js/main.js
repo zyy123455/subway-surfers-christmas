@@ -615,7 +615,7 @@
     score = 0; coins = 0; mult = 1; distRun = 0;
     lane = 1; playerX = 0; playerY = 0; vy = 0; grounded = true;
     rolling = false; rollTimer = 0; invuln = 0;
-    magnetT = 0; doubleT = 0; shieldActive = false; shieldBubble.visible = false;
+    magnetT = 0; doubleT = 0;
     skateActive = false; skateT = 0; detachBoard();
     camYSmooth = 6.4;
     santaActive = false; curMul = 1; puTimer = 6;
