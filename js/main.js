@@ -10,6 +10,7 @@
   const puMagnetEl = $('puMagnet'), puMagnetTEl = $('puMagnetT');
   const puSkateEl = $('puSkate'), puSkateNEl = $('puSkateN');
   const puDoubleEl = $('puDouble'), puDoubleTEl = $('puDoubleT');
+  const puRocketEl = $('puRocket'), puRocketTEl = $('puRocketT');
   const skateStatusEl = $('skateStatus'), boomFlashEl = $('boomFlash');
   const shopOv = $('shopOverlay');
 
@@ -21,6 +22,7 @@
   const HIT_H = 2.3, ROLL_H = 1.25;
   const BASE_SPEED = 15, MAX_SPEED = 30, ACCEL = 0.10;
   const SPAWN_Z = -270, DESPAWN_Z = 22;
+  const FLIGHT_Y = 6.5; // 火箭飛行高度
 
   // --- 狀態 ---
   let state = 'menu';
@@ -31,7 +33,7 @@
   let onRamp = false;
   let animT = 0, deathT = 0;
   // 道具狀態
-  let magnetT = 0, doubleT = 0;
+  let magnetT = 0, doubleT = 0, rocketT = 0;
   // 滑板狀態:持有數(商店購買+拾取,localStorage 持久化)、啟動中、剩餘秒數、造型、板模型
   let skateOwned = parseInt(localStorage.getItem('ssx_skates') || '1', 10) || 0;
   let skateActive = false, skateT = 0, skateBoard = null, skateSpawnT = 0;
@@ -45,7 +47,7 @@
   let distSinceRow = 0, nextGap = 30;
   let lastTime = 0, shakeT = 0;
   let menuT = 0; // 選單動態預覽計時
-  // 道具計時器:約每 20 秒出現一個
+  // 道具計時器:約每 10 秒出現一個
   let puTimer = 6;
   // 老公公追擊狀態
   let santa = null, santaActive = false, santaT = 0, santaZ = 10, curMul = 1;
@@ -77,6 +79,54 @@
   World.build(scene);
   const player = makePlayer();
   scene.add(player.group);
+
+  // 火箭噴射背包(火箭道具啟動時顯示):雙槽+噴嘴+火焰 sprite
+  const jetpack = new THREE.Group();
+  const jetpackFlames = [];
+  {
+    const tankMat = new THREE.MeshPhongMaterial({ color: 0xd7262c, emissive: 0x551111, shininess: 60 });
+    const nozMat = new THREE.MeshPhongMaterial({ color: 0x9aa0b5, shininess: 90 });
+    const flameTex = makeCircleSprite('rgba(255,230,140,1)', 'rgba(255,110,20,0)');
+    for (const sx of [-0.24, 0.24]) {
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.66, 10), tankMat);
+      tank.position.set(sx, 0, 0);
+      const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 0.18, 10), nozMat);
+      noz.position.set(sx, -0.42, 0);
+      const f = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: flameTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      f.position.set(sx, -0.62, 0);
+      f.scale.set(0.34, 0.62, 1);
+      jetpack.add(tank, noz, f);
+      jetpackFlames.push(f);
+    }
+  }
+  jetpack.position.set(0, 1.15, 0.45); // 玩家背後
+  jetpack.visible = false;
+  player.group.add(jetpack);
+
+  // 火箭尾焰拖尾粒子
+  const trailParts = [];
+  const trailTex = makeCircleSprite('rgba(255,180,80,0.9)', 'rgba(255,90,20,0)');
+  function spawnTrail(x, y) {
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: trailTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    spr.position.set(x + rand(-0.25, 0.25), y + rand(-0.1, 0.1), 0.5);
+    spr.scale.setScalar(0.28 + Math.random() * 0.22);
+    scene.add(spr);
+    trailParts.push({ spr, life: 0.45 });
+  }
+  function updateTrail(dt, dist) {
+    for (let i = trailParts.length - 1; i >= 0; i--) {
+      const t = trailParts[i];
+      t.life -= dt;
+      if (t.life <= 0) { scene.remove(t.spr); trailParts.splice(i, 1); continue; }
+      t.spr.position.z += dist; // 隨世界後流
+      t.spr.material.opacity = t.life / 0.45;
+      t.spr.scale.multiplyScalar(1 + dt * 1.5);
+    }
+  }
   // 滑板:踩上/收起(依商店造型換色)
   const BOARD_LIFT = 0.24; // 角色站上滑板時的抬升量
   let boardLift = BOARD_LIFT; // 目前造型的抬升量(坐騎較高)
@@ -266,6 +316,18 @@
       if (rollTimer <= 0) rolling = false;
     }
     if (invuln > 0) invuln -= dt;
+
+    // 火箭飛行:飛往高空、無敵(跳過障礙碰撞)、不受重力
+    if (rocketT > 0) {
+      playerY = lerp(playerY, FLIGHT_Y, Math.min(1, dt * 2.6));
+      vy = 0; grounded = false;
+      onRamp = false;
+      player.group.position.set(playerX, playerY, 0);
+      player.group.rotation.z = tilt;
+      animT += dt * (0.6 + speed / MAX_SPEED);
+      player.animate(animT * 1.4, 'jump');
+      return;
+    }
 
     // 支撐高度(平台/雪坡)
     let support = 0;
@@ -556,6 +618,9 @@
     } else if (type === 'double') {
       doubleT = 10;
       showToast('✨ 金幣加倍!10 秒內金幣 x2');
+    } else if (type === 'rocket') {
+      rocketT = 10;
+      showToast('🚀 火箭啟動!10 秒飛行,無敵並吸附金幣!');
     }
   }
 
@@ -581,6 +646,8 @@
     puSkateNEl.textContent = skateOwned;
     puDoubleEl.classList.toggle('on', doubleT > 0);
     if (doubleT > 0) puDoubleTEl.textContent = Math.ceil(doubleT);
+    puRocketEl.classList.toggle('on', rocketT > 0);
+    if (rocketT > 0) puRocketTEl.textContent = Math.ceil(rocketT);
     // 左下角滑板狀態
     if (skateActive) {
       skateStatusEl.textContent = `🛹 滑板啟動中!${skateT.toFixed(1)}s(免死一次)`;
@@ -615,7 +682,8 @@
     score = 0; coins = 0; mult = 1; distRun = 0;
     lane = 1; playerX = 0; playerY = 0; vy = 0; grounded = true;
     rolling = false; rollTimer = 0; invuln = 0;
-    magnetT = 0; doubleT = 0;
+    magnetT = 0; doubleT = 0; rocketT = 0;
+    jetpack.visible = false;
     skateActive = false; skateT = 0; detachBoard();
     camYSmooth = 6.4;
     santaActive = false; curMul = 1; puTimer = 6;
@@ -845,6 +913,13 @@
     // 道具計時
     if (magnetT > 0) magnetT = Math.max(0, magnetT - dt);
     if (doubleT > 0) doubleT = Math.max(0, doubleT - dt);
+    if (rocketT > 0) {
+      rocketT = Math.max(0, rocketT - dt);
+      if (rocketT === 0) {
+        invuln = Math.max(invuln, 1.5); // 火箭結束下落過程短無敵,避免墜落撞上障礙
+        showToast('🚀 火箭時間結束,著陸!');
+      }
+    }
 
     // 道具出現計時器:約每 10 秒一個,放在空跑道(沿金幣路線)
     puTimer -= dt;
@@ -853,9 +928,9 @@
       const occupied = new Set(lastRowItems.map(o => o.laneIdx));
       const freeLanes = [0, 1, 2].filter(l => !occupied.has(l));
       if (freeLanes.length) {
-        // 機率:滑板 50% / 磁鐵 25% / 金幣x2 25%
+        // 機率:滑板 40% / 磁鐵 20% / 金幣x2 20% / 火箭 20%
         const r = Math.random();
-        const type = r < 0.5 ? 'skateboard' : (r < 0.75 ? 'magnet' : 'double');
+        const type = r < 0.4 ? 'skateboard' : r < 0.6 ? 'magnet' : r < 0.8 ? 'double' : 'rocket';
         const p = Powerups.make(type);
         p.group.position.set(LANES[pick(freeLanes)], p.baseY, SPAWN_Z);
         scene.add(p.group);
@@ -921,11 +996,11 @@
         coinItems.splice(i, 1);
         continue;
       }
-      // 磁鐵吸引:10 公尺內的金幣飛向玩家
-      if (magnetT > 0) {
+      // 磁鐵吸引:10 公尺內的金幣飛向玩家(火箭中:半徑加大為 20 公尺)
+      if (magnetT > 0 || rocketT > 0) {
         const mdx = px - c.position.x, mdy = py - c.position.y, mdz = pz - c.position.z;
         const md2 = mdx * mdx + mdy * mdy + mdz * mdz;
-        if (md2 < 100 && md2 > 0.0001) {
+        if (md2 < (rocketT > 0 ? 400 : 100) && md2 > 0.0001) {
           const pull = Math.min(1, dt * 9);
           c.position.x += mdx * pull;
           c.position.y += mdy * pull;
@@ -986,6 +1061,18 @@
         showToast('🛹 滑板時間結束');
       }
     }
+    // 火箭:噴射背包火焰閃爍 + 尾焰拖尾粒子
+    if (rocketT > 0) {
+      jetpack.visible = true;
+      for (const f of jetpackFlames) {
+        f.scale.set(0.28 + Math.random() * 0.22, 0.5 + Math.random() * 0.45, 1);
+        f.material.opacity = 0.75 + Math.random() * 0.25;
+      }
+      spawnTrail(playerX, playerY + 0.55);
+    } else if (jetpack.visible) {
+      jetpack.visible = false;
+    }
+    updateTrail(dt, dist);
     updateBoom(dt);
 
     // 生成新列
@@ -1031,6 +1118,7 @@
     givePowerup(type) { applyPowerup(type); },
     get magnetT() { return magnetT; },
     get doubleT() { return doubleT; },
+    get rocketT() { return rocketT; },
     get skateOwned() { return skateOwned; },
     get skateActive() { return skateActive; },
     get skateT() { return skateT; },

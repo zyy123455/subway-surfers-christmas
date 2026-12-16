@@ -1,9 +1,10 @@
-// ============ 道具系統(磁鐵 / 滑板 / 金幣加倍) ============
+// ============ 道具系統(磁鐵 / 滑板 / 金幣加倍 / 火箭) ============
 const Powerups = {
   TYPES: {
     magnet: { color: 0xd7262c, ribbon: 0xffe27a, icon: '🧲' },
     skateboard: { color: 0x3a9bdc, ribbon: 0xcfefff, icon: '🛹' },
     double: { color: 0xffc93c, ribbon: 0xd7262c, icon: '✨' },
+    rocket: { color: 0xff5533, ribbon: 0xffffff, icon: '🚀' },
   },
 
   // 5 種滑板造型(商店購買;classic 預設擁有)
