@@ -653,7 +653,8 @@
       skateStatusEl.textContent = `🛹 滑板啟動中!${skateT.toFixed(1)}s(免死一次)`;
       skateStatusEl.classList.add('riding');
     } else {
-      skateStatusEl.textContent = `🛹 滑板 x${skateOwned}(連按空白鍵 x2 啟動)`;
+      const costHint = wallet >= SKATE_COST ? `(${SKATE_COST}🪙/次)` : `(金幣不足!)`;
+      skateStatusEl.textContent = `🛹 滑板 x${skateOwned} + 錢包 ${wallet}🪙 ${costHint}`;
       skateStatusEl.classList.remove('riding');
     }
   }
@@ -742,13 +743,23 @@
     lane = clamp(lane + d, 0, 2);
   }
 
-  // 滑板啟動:先檢查是否持有滑板
+  // 滑板啟動:優先使用免費次數,否則扣金幣
+  const SKATE_COST = 10; // 每次啟動扣 10 金幣
   function tryActivateSkateboard() {
     if (state !== 'playing') return;
     if (skateActive) { showToast('🛹 滑板已啟動中!'); return; }
-    if (skateOwned <= 0) { showToast('❌ 沒有滑板!到「商店」購買或路上撿 🛹 道具'); return; }
-    skateOwned--;
-    saveSkates();
+    // 優先使用免費次數(路上撿到的)
+    if (skateOwned > 0) {
+      skateOwned--;
+      saveSkates();
+    } else if (wallet >= SKATE_COST) {
+      // 有錢就扣金幣
+      wallet -= SKATE_COST;
+      localStorage.setItem('ssx_wallet', String(wallet));
+    } else {
+      showToast(`❌ 金幣不足!需要 ${SKATE_COST} 🪙 才能啟動滑板`);
+      return;
+    }
     skateActive = true;
     skateT = 5;
     attachBoard();
@@ -815,7 +826,7 @@
       const row = document.createElement('div');
       row.className = 'shopItem';
       row.innerHTML = `<span class="ico">${st.icon}</span>` +
-        `<span class="nm">${st.name} 滑板<small>5 秒免死 · 撞擊爆炸脫身 · 目前持有 x${skateOwned}</small></span>`;
+        `<span class="nm">${st.name} 滑板<small>5 秒免死 · 撞擊爆炸脫身 · 免費次數 x${skateOwned} · 啟動扣 ${SKATE_COST}🪙/次(有錢就能無限用)</small></span>`;
       const btn = document.createElement('button');
       if (equipped) { btn.textContent = '已裝備'; btn.disabled = true; btn.classList.add('owned'); }
       else if (owned) {
@@ -832,12 +843,14 @@
           wallet -= st.price;
           ownedBoards.push(id);
           skateOwned++;
+          skateStyle = id; // 購買後自動裝備,立刻能用
           localStorage.setItem('ssx_wallet', String(wallet));
           localStorage.setItem('ssx_boards', JSON.stringify(ownedBoards));
+          localStorage.setItem('ssx_board', id);
           saveSkates();
           Sfx.powerup();
           renderShop();
-          showToast(`🛹 購買「${st.name}」滑板成功!持有 x${skateOwned}`);
+          showToast(`🛹 購買「${st.name}」滑板成功!已自動裝備 · 遊戲中連按空白鍵 x2 啟動(扣 ${SKATE_COST}🪙/次)`);
         };
       }
       row.appendChild(btn);
