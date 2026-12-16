@@ -10,10 +10,10 @@ const Powerups = {
   // mount:造型坐騎(角色騎乘而非踩板);無 mount 則為一般滑板
   BOARD_STYLES: {
     classic:   { name: '經典聖誕', icon: '🎄', deck: 0xd7262c, accent: 0x2aa76a, trail: '255,120,120', price: 0 },
-    halloween: { name: '萬聖節',   icon: '💀', deck: 0xff7a1a, accent: 0x7a3ad9, trail: '255,160,60',  price: 300, mount: 'skeletonHorse', mountName: '骷髏馬' },
-    midautumn: { name: '中秋節',   icon: '🐇', deck: 0x2a4d8f, accent: 0xffc93c, trail: '255,220,120', price: 300, mount: 'rabbit', mountName: '玉兔' },
-    newyear:   { name: '新年',     icon: '🧧', deck: 0xc21f30, accent: 0xffc93c, trail: '255,200,90',  price: 400, mount: 'nian', mountName: '年獸' },
-    aurora:    { name: '極光',     icon: '❄️', deck: 0x35d0c0, accent: 0x8a5cf5, trail: '120,255,230', price: 500 },
+    halloween: { name: '萬聖節',   icon: '💀', deck: 0xff7a1a, accent: 0x7a3ad9, trail: '255,160,60',  price: 30, mount: 'skeletonHorse', mountName: '骷髏馬' },
+    midautumn: { name: '中秋節',   icon: '🐇', deck: 0x2a4d8f, accent: 0xffc93c, trail: '255,220,120', price: 30, mount: 'rabbit', mountName: '玉兔' },
+    newyear:   { name: '新年',     icon: '🧧', deck: 0xc21f30, accent: 0xffc93c, trail: '255,200,90',  price: 40, mount: 'nian', mountName: '年獸' },
+    aurora:    { name: '極光',     icon: '❄️', deck: 0x35d0c0, accent: 0x8a5cf5, trail: '120,255,230', price: 50 },
   },
 
   // 圖示 sprite(用 canvas 畫 emoji,無需外部檔案)

@@ -503,10 +503,14 @@
     Sfx.chaseStart();
   }
 
-  // 死亡動畫時間軸:0~0.9s 玩家向後倒下、老公公衝近 → 0.9~1.7s 老公公舉起雙手把玩家舉高 → 1.9s 結算
+  // 死亡動畫時間軸:0~0.9s 玩家向後倒下、老公公衝近 → 0.9~1.6s 老公公高舉雙手抓住(玩家保持倒下,不跳起) → 1.6s 結算
   function updateSantaCatch(dt) {
     const t = deathT;
-    const CATCH_T = 0.9, LIFT_T = 1.7;
+    const CATCH_T = 0.9, HOLD_T = 1.6;
+    // 清除跑步/翻滾殘留的 bodyGroup 姿態,確保倒下角度精確(否則總角度超過 90° 會沉入地面)
+    player.bodyGroup.rotation.x = 0;
+    player.bodyGroup.position.y = 0;
+    player.bodyGroup.scale.y = 1;
     if (t < CATCH_T) {
       // 玩家向後倒下
       player.group.rotation.x = Math.min(1.5, t * 3.5);
@@ -517,22 +521,23 @@
       santa.group.position.x = lerp(santa.group.position.x, playerX, Math.min(1, dt * 6));
       santa.animate(animT * 2.2);
     } else {
-      // 抓住:玩家被舉高、身體拉正;老公公高舉雙手
+      // 抓住:玩家保持倒下、不跳起;老公公高舉雙手
       if (!santaCaughtSfx) {
         santaCaughtSfx = true;
         Sfx.caught();
         showToast('🎅 被聖誕老公公抓住了!');
       }
-      const p = Math.min(1, (t - CATCH_T) / (LIFT_T - CATCH_T));
-      player.group.rotation.x = 1.5 * (1 - p);
-      player.group.position.set(playerX, playerY + p * 2.3, 0); // 舉高到老公公頭頂上方,看得清楚
-      santa.group.position.set(playerX, 0, 1.3);
+      player.group.rotation.x = 1.5;
+      player.group.position.set(playerX, playerY, 0);
+      // 平滑側移到玩家右邊,完整露出倒地的玩家
+      santa.group.position.x = lerp(santa.group.position.x, playerX + 2.4, Math.min(1, dt * 5));
+      santa.group.position.z = lerp(santa.group.position.z, 1.2, Math.min(1, dt * 5));
       santa.animate(animT * 1.2);
       santa.parts.armL.rotation.x = -2.9; // 高舉雙手
       santa.parts.armR.rotation.x = -2.9;
       santa.parts.head.rotation.z = 0;
     }
-    if (t >= LIFT_T + 0.2) {
+    if (t >= HOLD_T) {
       player.group.rotation.x = 0;
       gameOver();
     }
@@ -804,7 +809,7 @@
       return;
     }
     if (state === 'dying') {
-      // 死亡動畫:玩家向後倒下 → 老公公從後方衝來抓住並舉高 → 結算
+      // 死亡動畫:玩家向後倒下 → 老公公從後方衝來抓住(玩家保持倒下) → 結算
       deathT += dt;
       animT += dt * 1.6;
       updateSantaCatch(dt);
@@ -1008,6 +1013,9 @@
     },
     get playerY() { return playerY; },
     get camY() { return camera.position.y; },
+    get playerT() { return { x: player.group.position.x, y: player.group.position.y, z: player.group.position.z, rx: player.group.rotation.x }; },
+    get santaT() { return santa ? { x: santa.group.position.x, y: santa.group.position.y, z: santa.group.position.z, vis: santa.group.visible } : null; },
+    get camT() { return { x: camera.position.x, y: camera.position.y, z: camera.position.z }; },
     spawnCrate() {
       const ob = Obstacles.scaleUp(Obstacles.makeCrateRamp());
       ob.laneIdx = lane;
