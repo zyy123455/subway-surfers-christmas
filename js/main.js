@@ -35,7 +35,7 @@
   let lastTime = 0, shakeT = 0;
   let menuT = 0; // 選單動態預覽計時
   // 道具計時器:約每 20 秒出現一個
-  let puTimer = 12;
+  let puTimer = 6;
   // 老公公追擊狀態
   let santa = null, santaActive = false, santaT = 0, santaZ = 10, curMul = 1;
   let deathReason = ''; // 結算畫面顯示的死因(擦撞追擊中再失誤等)
@@ -413,7 +413,7 @@
     lane = 1; playerX = 0; playerY = 0; vy = 0; grounded = true;
     rolling = false; rollTimer = 0; invuln = 0;
     magnetT = 0; doubleT = 0; shieldActive = false; shieldBubble.visible = false;
-    santaActive = false; curMul = 1; puTimer = 12;
+    santaActive = false; curMul = 1; puTimer = 6;
     deathReason = '';
     if (santa) santa.group.visible = false;
     lastRowItems = [];
@@ -573,10 +573,10 @@
     if (magnetT > 0) magnetT = Math.max(0, magnetT - dt);
     if (doubleT > 0) doubleT = Math.max(0, doubleT - dt);
 
-    // 道具出現計時器:約每 20 秒一個,放在空跑道(沿金幣路線)
+    // 道具出現計時器:約每 10 秒一個,放在空跑道(沿金幣路線)
     puTimer -= dt;
     if (puTimer <= 0) {
-      puTimer = 20 + rand(-2, 3);
+      puTimer = 10 + rand(-2, 3);
       const occupied = new Set(lastRowItems.map(o => o.laneIdx));
       const freeLanes = [0, 1, 2].filter(l => !occupied.has(l));
       if (freeLanes.length) {
