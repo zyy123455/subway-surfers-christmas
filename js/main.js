@@ -529,9 +529,9 @@
       }
       player.group.rotation.x = 1.5;
       player.group.position.set(playerX, playerY, 0);
-      // 平滑側移到玩家右邊,完整露出倒地的玩家
-      santa.group.position.x = lerp(santa.group.position.x, playerX + 2.4, Math.min(1, dt * 5));
-      santa.group.position.z = lerp(santa.group.position.z, 1.2, Math.min(1, dt * 5));
+      // 站在玩家正後方(不側移),高舉雙手
+      santa.group.position.x = lerp(santa.group.position.x, playerX, Math.min(1, dt * 5));
+      santa.group.position.z = lerp(santa.group.position.z, 1.3, Math.min(1, dt * 5));
       santa.animate(animT * 1.2);
       santa.parts.armL.rotation.x = -2.9; // 高舉雙手
       santa.parts.armR.rotation.x = -2.9;
