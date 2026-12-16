@@ -49,6 +49,8 @@
   let puTimer = 12;
   // 老公公追擊狀態
   let santa = null, santaActive = false, santaT = 0, santaZ = 10, curMul = 1;
+  // 死亡時老公公抓住玩家:起始 z、是否已播「被抓住」音效
+  let santaCatchFromZ = 13, santaCaughtSfx = false;
   let deathReason = ''; // 結算畫面顯示的死因(擦撞追擊中再失誤等)
   let lastRowItems = []; // 最近一列的障礙物(道具放置用)
   let relayPending = null; // 火車接力:待觸發的錨點火車 { anchor, side, spawned }
@@ -408,6 +410,7 @@
     state = 'dying';
     deathT = 0;
     Sfx.bgmStop();
+    startSantaCatch(); // 死亡動畫:老公公從後方衝來抓住玩家
   }
 
   // 滑板爆炸後:清掉前方障礙物,隨機生成新的地圖區段
@@ -482,6 +485,56 @@
       santa.group.visible = false;
       Sfx.escaped();
       showToast('💨 甩掉老公公了!速度恢復!');
+    }
+  }
+
+  // --- 死亡時老公公抓住玩家(撞擊死亡後觸發) ---
+  function startSantaCatch() {
+    if (!santa) {
+      santa = makeSanta();
+      scene.add(santa.group);
+    }
+    santaActive = false; // 停止追擊計時,改播抓住動畫
+    santaCaughtSfx = false;
+    // 已在追擊中:從目前位置衝來;否則從畫面外後方進入
+    santaCatchFromZ = santa.group.visible ? Math.max(4.5, santa.group.position.z) : 13;
+    santa.group.position.set(playerX, 0, santaCatchFromZ);
+    santa.group.visible = true;
+    Sfx.chaseStart();
+  }
+
+  // 死亡動畫時間軸:0~0.9s 玩家向後倒下、老公公衝近 → 0.9~1.7s 老公公舉起雙手把玩家舉高 → 1.9s 結算
+  function updateSantaCatch(dt) {
+    const t = deathT;
+    const CATCH_T = 0.9, LIFT_T = 1.7;
+    if (t < CATCH_T) {
+      // 玩家向後倒下
+      player.group.rotation.x = Math.min(1.5, t * 3.5);
+      player.group.position.set(playerX, playerY, 0);
+      // 老公公從後方奔跑接近
+      const p = t / CATCH_T;
+      santa.group.position.z = lerp(santaCatchFromZ, 1.3, p);
+      santa.group.position.x = lerp(santa.group.position.x, playerX, Math.min(1, dt * 6));
+      santa.animate(animT * 2.2);
+    } else {
+      // 抓住:玩家被舉高、身體拉正;老公公高舉雙手
+      if (!santaCaughtSfx) {
+        santaCaughtSfx = true;
+        Sfx.caught();
+        showToast('🎅 被聖誕老公公抓住了!');
+      }
+      const p = Math.min(1, (t - CATCH_T) / (LIFT_T - CATCH_T));
+      player.group.rotation.x = 1.5 * (1 - p);
+      player.group.position.set(playerX, playerY + p * 2.3, 0); // 舉高到老公公頭頂上方,看得清楚
+      santa.group.position.set(playerX, 0, 1.3);
+      santa.animate(animT * 1.2);
+      santa.parts.armL.rotation.x = -2.9; // 高舉雙手
+      santa.parts.armR.rotation.x = -2.9;
+      santa.parts.head.rotation.z = 0;
+    }
+    if (t >= LIFT_T + 0.2) {
+      player.group.rotation.x = 0;
+      gameOver();
     }
   }
 
@@ -751,12 +804,12 @@
       return;
     }
     if (state === 'dying') {
-      // 死亡動畫:向後倒下,稍後進入結算
+      // 死亡動畫:玩家向後倒下 → 老公公從後方衝來抓住並舉高 → 結算
       deathT += dt;
-      player.group.rotation.x = Math.min(1.5, deathT * 3.5);
+      animT += dt * 1.6;
+      updateSantaCatch(dt);
       updateCamera(dt);
       renderer.render(scene, camera);
-      if (deathT > 1.1) { player.group.rotation.x = 0; gameOver(); }
       return;
     }
     if (state !== 'playing') {
