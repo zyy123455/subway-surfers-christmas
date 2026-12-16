@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>雪國跑酷 · 聖誕特輯 — 期末專題簡報</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="snow" id="snow"></div>
+<div class="bar" id="bar"></div>
+
+<div class="deck">
+
+<!-- ============ 1. 封面 ============ -->
+<section class="slide active">
+  <div class="kicker">FINAL PROJECT · 期末專題報告</div>
+  <h1>🎄 雪國跑酷 · 聖誕特輯</h1>
+  <p class="sub">Subway Surfers Christmas Edition<br>Three.js 3D 無限跑酷 × AI Agent 協作開發</p>
+  <div class="grid g3" style="margin-top:2vh">
+    <div class="card" style="text-align:center"><h3>📅 報告日期</h3><p>2026 / 12 / 18（五）9:10</p></div>
+    <div class="card" style="text-align:center"><h3>⏱ 時間</h3><p>簡報 6 分鐘 ＋ Q&amp;A 2 分鐘</p></div>
+    <div class="card" style="text-align:center"><h3>👥 組員</h3><p>zyy123455 · Berch666 · 41575046h</p></div>
+  </div>
+</section>
+
+<!-- ============ 2. 大綱 ============ -->
+<section class="slide">
+  <h2><span class="no">大綱</span>Report Outline</h2>
+  <div class="grid g3">
+    <div class="card"><h3>🎮 一、作品介紹</h3><p>核心功能、系統架構、實際運作展示與成果說明</p></div>
+    <div class="card"><h3>🤖 二、AI 使用說明</h3><p>團隊如何用 AI Agent 輔助開發</p></div>
+    <div class="card"><h3>🌳 三、分工與 Commit Tree</h3><p>各組員負責模組、貢獻與 Git 協作軌跡</p></div>
+  </div>
+  <p class="sub">GitHub 公開 repo：github.com/zyy123455/subway-surfers-christmas</p>
+</section>
+
+<!-- ============ 3. 作品介紹：玩法 ============ -->
+<section class="slide">
+  <h2><span class="no">1</span>作品介紹 · 核心玩法</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>🎯 遊戲目標</h3>
+      <ul>
+        <li>三線道無限跑酷：閃避火車、路障，收集金幣</li>
+        <li>速度隨距離遞增，挑戰更遠的距離與高分</li>
+        <li>碰撞即死亡 → 聖誕老公公會衝來「抓住你」</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>🕹 操作方式</h3>
+      <ul>
+        <li>← → / A D：換跑道　↑ / W / 空白：跳躍</li>
+        <li>↓ / S：下滑閃避</li>
+        <li>0.4 秒內連按空白鍵 ×2：啟動滑板</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>🛒 商店經濟系統</h3>
+      <ul>
+        <li>路上收集金幣，遊戲結束可進商店消費</li>
+        <li>滑板：免費次數用完後，<b class="accent">每次啟動扣 10 金幣，有錢就能無限用</b></li>
+        <li>購買後自動裝備，立刻可用</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>⚡ 道具系統</h3>
+      <ul>
+        <li>滑板：5 秒免死 + 造型坐騎（玉兔／年獸／骷髏馬）</li>
+        <li>火箭：10 秒飛行、無敵、磁吸金幣</li>
+        <li>道具約每 10 秒出現一次，撿取即用</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 4. 作品介紹：系統架構 ============ -->
+<section class="slide">
+  <h2><span class="no">1</span>作品介紹 · 系統架構</h2>
+  <p class="sub">純前端、無後端、無建置工具 —— 瀏覽器直接執行</p>
+  <div class="flow">
+    <div class="step">index.html<small>入口 / UI 覆層</small></div>
+    <div class="arr">→</div>
+    <div class="step">js/main.js<small>主迴圈 · 狀態機 · 商店</small></div>
+    <div class="arr">→</div>
+    <div class="step">js/world.js<small>場景 · 雪花 · 燈飾</small></div>
+    <div class="arr">→</div>
+    <div class="step">Three.js<small>3D 渲染引擎</small></div>
+  </div>
+  <div class="grid g4" style="margin-top:1vh">
+    <div class="card"><h3>characters.js</h3><p>玩家角色、動畫、滑板造型、老公公抓捕</p></div>
+    <div class="card"><h3>obstacles.js</h3><p>火車／路障生成、模式池、難度遞增</p></div>
+    <div class="card"><h3>powerups.js</h3><p>道具生成、效果計時、火箭飛行</p></div>
+    <div class="card"><h3>util.js</h3><p>音效（Web Audio）、數學工具、儲存</p></div>
+  </div>
+  <p class="sub">物件池（Object Pool）重複利用火車與障礙物，維持 60 FPS 效能</p>
+</section>
+
+<!-- ============ 5. 成果展示 ============ -->
+<section class="slide">
+  <h2><span class="no">1</span>作品介紹 · 實際運作展示</h2>
+  <div class="shots">
+    <figure><img src="img/menu.jpeg" alt="主選單"><figcaption>主選單：動態背景 + 商店入口</figcaption></figure>
+    <figure><img src="img/gameplay.jpeg" alt="遊戲中"><figcaption>遊戲中：三線跑酷 + HUD + 道具列</figcaption></figure>
+    <figure><img src="img/shop.jpeg" alt="商店"><figcaption>商店：金幣購買滑板 / 道具</figcaption></figure>
+  </div>
+  <p class="sub">特色關卡：火車接力安全跑道、三線車頂衝浪（trainHop）、斜坡箱車、極光雪國夜景</p>
+</section>
+
+<!-- ============ 6. AI 使用說明 ============ -->
+<section class="slide">
+  <h2><span class="no">2</span>AI 使用說明 · AI Agent 協作開發</h2>
+  <div class="grid g2">
+    <div class="card">
+      <h3>🤖 使用工具</h3>
+      <ul>
+        <li>AI Agent（OpenCode / Claude 系列模型）作為開發協作伙伴</li>
+        <li>以自然語言下指令，Agent 直接讀寫專案程式碼</li>
+        <li>Git 整合：Agent 協助 commit、分支管理、合併衝突處理</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>🔧 AI 輔助的環節</h3>
+      <ul>
+        <li><b class="accent">程式碼生成</b>：Three.js 3D 模型、關卡模式、道具邏輯</li>
+        <li><b class="accent">除錯</b>：合併殘留、碰撞判定、效能問題排查</li>
+        <li><b class="accent">重構</b>：滑板機制改版（免費次數 → 有錢無限用）</li>
+        <li><b class="accent">文件</b>：README、TASKS.md 分工表自動同步</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>👥 人機分工原則</h3>
+      <ul>
+        <li>人：決定玩法設計、數值平衡、驗收測試</li>
+        <li>AI：快速實作、語法檢查、重複性修改</li>
+        <li>所有 AI 產出皆經組員審核後才 commit</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>💡 心得</h3>
+      <ul>
+        <li>AI Agent 讓 3 人就能完成原本需 5–6 人的 3D 專案量</li>
+        <li>關鍵在「明確的任務拆分」：TASKS.md 先定規格再讓 AI 實作</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 7. 分工表 ============ -->
+<section class="slide">
+  <h2><span class="no">3</span>分工與 Commit Tree · 模組分工</h2>
+  <table>
+    <tr><th>組員（GitHub）</th><th>負責模組</th><th>分支</th><th>主要貢獻</th><th>Commit 數</th></tr>
+    <tr class="hl">
+      <td><b>zyy123455</b></td>
+      <td>A 角色 + D 玩法/UI<br><span class="tag">characters.js</span><span class="tag">main.js</span><span class="tag">powerups.js</span></td>
+      <td>feature/character<br>feature/gameplay-ui</td>
+      <td>專案骨架、滑板系統與商店、火車接力／車頂衝浪關卡、HUD、音效</td>
+      <td><b>36</b></td>
+    </tr>
+    <tr>
+      <td><b>Berch666</b></td>
+      <td>道具 + 死亡演出<br><span class="tag">powerups.js</span><span class="tag">characters.js</span></td>
+      <td>feature/gameplay-ui</td>
+      <td>火箭道具（飛行＋磁吸）、聖誕老公公抓捕動畫、商店定價調整</td>
+      <td><b>13</b></td>
+    </tr>
+    <tr>
+      <td><b>41575046h</b></td>
+      <td>B 場景與氛圍<br><span class="tag">world.js</span><span class="tag">obstacles.js</span></td>
+      <td>feature/world</td>
+      <td>新建築、屋頂積雪、松樹路燈拱門、雪花優化、天際線視差、節日燈飾與極光</td>
+      <td><b>4</b></td>
+    </tr>
+  </table>
+  <p class="sub">協作流程：各自 feature 分支開發 → merge 回 main（含 merge commit <span class="accent">fa414fa</span>）</p>
+</section>
+
+<!-- ============ 8. Commit Tree ============ -->
+<section class="slide">
+  <h2><span class="no">3</span>分工與 Commit Tree · Git 協作軌跡</h2>
+  <div class="tree">
+<span class="c">*   fa414fa</span> <span class="m">[merge] 合併 feature 分支回 main</span><br>
+<span class="c">* * d98d176</span> <span class="ber">[Berch666]</span> <span class="m">feat(powerup): 火箭道具、10s 飛行、無敵、磁吸金幣</span><br>
+<span class="c">* * e538b8d</span> <span class="ber">[Berch666]</span> <span class="m">修正合併殘留：移除已刪除的護盾系統引用</span><br>
+<span class="c">* * 650f306</span> <span class="ber">[Berch666]</span> <span class="m">死亡抓住動畫：老公公站在玩家正後方</span><br>
+<span class="c">* * f982647</span> <span class="ber">[Berch666]</span> <span class="m">調整商店價格至 50 以內</span><br>
+<span class="c">* * 4c69945</span> <span class="ber">[Berch666]</span> <span class="m">feat(gameplay): 死亡時老公公衝來抓住玩家並舉高</span><br>
+<span class="c">* * 2953e95</span> <span class="zyy">[zyy123455]</span> <span class="m">feat(gameplay): 移動火車加斜坡、提速、淨空斜坡區域</span><br>
+<span class="c">* * c4c2b76</span> <span class="zyy">[zyy123455]</span> <span class="m">新增火車接力安全跑道機制</span><br>
+<span class="c">* * 8d7c640</span> <span class="zyy">[zyy123455]</span> <span class="m">新增 trainHop 三線車頂衝浪模式、加密金幣密度</span><br>
+<span class="c">* * 523819c</span> <span class="zyy">[zyy123455]</span> <span class="m">feat: 節慶滑板坐騎（玉兔／年獸／骷髏馬）</span><br>
+<span class="c">* * 748d643</span> <span class="zyy">[zyy123455]</span> <span class="m">feat: 滑板道具系統、滑板商店、攝影機高度跟隨</span><br>
+<span class="c">* * f6a1d89</span> <span class="h4">[41575046h]</span> <span class="m">feat(world): B組場景與氛圍 - 新建築、積雪、燈飾與極光</span><br>
+<span class="c">* * 4c7e1c2</span> <span class="h4">[41575046h]</span> <span class="m">obstacles: 固定火車多節車廂串聯加長車頂平台</span><br>
+<span class="c">*   a7ce981</span> <span class="zyy">[zyy123455]</span> <span class="m">初始提交：雪國跑酷·聖誕特輯（Three.js 3D 跑酷）</span>
+  </div>
+  <p class="sub">完整歷史見 GitHub → Insights → Network；三位作者簽名清楚可追溯</p>
+</section>
+
+<!-- ============ 9. 結論 ============ -->
+<section class="slide">
+  <h2><span class="no">4</span>結論與未來展望</h2>
+  <div class="grid g3">
+    <div class="card"><h3>✅ 達成成果</h3><ul>
+      <li>完整 3D 跑酷循環：開始→遊玩→死亡→商店→再開始</li>
+      <li>4 條 feature 分支協作、53+ commits 全部可追溯</li>
+      <li>AI Agent 全程輔助，3 人完成中型 3D 專案</li>
+    </ul></div>
+    <div class="card"><h3>🔮 未來展望</h3><ul>
+      <li>手機觸控操作支援</li>
+      <li>更多節慶關卡與角色skin</li>
+      <li>線上排行榜（後端串接）</li>
+    </ul></div>
+    <div class="card"><h3>📦 交付內容</h3><ul>
+      <li>GitHub 公開 repo（含完整 Commit Tree）</li>
+      <li>README.md 操作說明 + TASKS.md 分工表</li>
+      <li>本簡報與遊戲截圖</li>
+    </ul></div>
+  </div>
+</section>
+
+<!-- ============ 10. Q&A ============ -->
+<section class="slide">
+  <div class="kicker">THANK YOU</div>
+  <h1>🎅 Q &amp; A</h1>
+  <p class="sub">感謝聆聽 · 歡迎提問<br>github.com/zyy123455/subway-surfers-christmas</p>
+</section>
+
+</div>
+
+<div class="nav">
+  <button id="btnPrev">◀ 上頁</button>
+  <span class="count" id="count">1 / 10</span>
+  <button id="btnNext">下頁 ▶</button>
+</div>
+<div class="hint">空白鍵 / ← → 翻頁 · 點擊左右半屏亦可</div>
+
+<script src="app.js"></script>
+</body>
+</html>
